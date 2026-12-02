@@ -13,6 +13,7 @@ import BcsMark from './BcsMark'
 export const TOP_TABS = [
   { key: 'dashboard', label: 'ダッシュボード', href: '/pjb/dashboard', icon: 'dashboard' },
   { key: 'home', label: '案件一覧', href: '/pjb', icon: 'home' },
+  { key: 'meeting', label: '全体会議', href: '/pjb/meeting', icon: 'meeting' },
   { key: 'fy', label: '年度の売上分析', href: '/pjb/fy', icon: 'fy' },
   { key: 'resources', label: 'リソース管理', href: '/pjb/resources', icon: 'resources' },
 ] as const
