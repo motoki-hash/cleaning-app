@@ -7,17 +7,18 @@ import { periodLabelOf } from '@/lib/pjb/periods'
 import { normalizeBusiness, BUSINESSES, UNCLASSIFIED } from '@/lib/pjb/constants'
 import {
   PHASES, HEALTHS, RISK_KINDS, RISK_STATUSES, phaseIndex, freshnessOf, ageLabel, openDateOf, daysUntil, fmtYmdJa, cycleStart,
-  useMeetingData, type Freshness, type Risk, type StatusUpdate,
+  useMeetingData, MEETING_MODES, type Freshness, type Risk, type StatusUpdate,
 } from '@/lib/pjb/meeting'
 import type { Project } from '@/lib/pjb/types'
 
-const STATUS_CHIPS = ['進行中', '未着手', '保留'] as const
+const STATUS_CHIPS = ['進行中', '未着手', '保留', '完了'] as const
 const HEALTH_CLS: Record<string, string> = {
   順調: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   注意: 'bg-amber-50 text-amber-800 border-amber-200',
   遅れ: 'bg-rose-50 text-rose-700 border-rose-200',
 }
-const FRESH_CLS: Record<Freshness, string> = {
+const FRESH_CLS: Record<Freshness | 'na', string> = {
+  na: 'bg-slate-50 text-slate-500 border-slate-200',
   fresh: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   stale: 'bg-amber-50 text-amber-800 border-amber-200',
   due: 'bg-rose-50 text-rose-700 border-rose-200',
@@ -52,15 +53,25 @@ export default function MeetingPage() {
   const businesses = useMemo(() => Array.from(new Set(projects.map(p => normalizeBusiness(p.business)))), [projects])
   const pms = useMemo(() => Array.from(new Set(projects.map(p => p.pm_name || '').filter(Boolean))), [projects])
 
+  // 会議の対象：「追わない」は出さない／「いつも追う」は出す／自動なら、選んだ状態の案件と、リスクが開いている完了の案件
+  const hasOpenRisk = useMemo(() => new Set(openRisks.map(r => r.project_id)), [openRisks])
+  const inScope = (p: Project) => {
+    if (p.meeting_mode === 'off') return false
+    if (p.meeting_mode === 'on') return true
+    return statuses.includes(p.status) || (p.status === '完了' && hasOpenRisk.has(p.id))
+  }
+
   const sections = useMemo(() => {
-    const list = projects.filter(p => statuses.includes(p.status)
+    const list = projects.filter(p => inScope(p)
       && (business === 'all' || normalizeBusiness(p.business) === business)
       && (pm === 'all' || (pm === '__none' ? !p.pm_name : p.pm_name === pm)))
     const withInfo = list.map(p => {
       const last = lastBy.get(p.id) ?? null
-      return { p, last, fresh: freshnessOf(last?.created_at ?? null, now), open: openDateOf(p, autoBy.get(p.id)?.openWeek) }
+      // 完了した案件は、毎週の更新は求めない（リスクがあるから出ているだけ）
+      const fresh: Freshness | 'na' = p.status === '完了' ? 'na' : freshnessOf(last?.created_at ?? null, now)
+      return { p, last, fresh, open: openDateOf(p, autoBy.get(p.id)?.openWeek) }
     })
-    const filtered = onlyStale ? withInfo.filter(r => r.fresh !== 'fresh') : withInfo
+    const filtered = onlyStale ? withInfo.filter(r => r.fresh !== 'fresh' && r.fresh !== 'na') : withInfo
     // 事業ごとにまとめる。同じ案件の期（group_idが同じ）は、続けて並べる。案件どうしは、OPEN予定の早い順
     const sections = [...BUSINESSES, UNCLASSIFIED].map(name => {
       const inBiz = filtered.filter(r => normalizeBusiness(r.p.business) === name)
@@ -77,10 +88,11 @@ export default function MeetingPage() {
     }).filter(sec => sec.rows.length > 0)
     return sections
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, statuses, business, pm, onlyStale, lastBy, autoBy])
+  }, [projects, statuses, business, pm, onlyStale, lastBy, autoBy, hasOpenRisk])
 
-  const target = projects.filter(p => statuses.includes(p.status))
-  const freshN = target.filter(p => freshnessOf(lastBy.get(p.id)?.created_at ?? null, now) === 'fresh').length
+  const target = projects.filter(p => inScope(p))
+  const needUpdate = target.filter(p => p.status !== '完了')
+  const freshN = needUpdate.filter(p => freshnessOf(lastBy.get(p.id)?.created_at ?? null, now) === 'fresh').length
   const lateN = target.filter(p => lastBy.get(p.id)?.health === '遅れ').length
   const openProject = openId ? projects.find(p => p.id === openId) ?? null : null
 
@@ -98,7 +110,7 @@ export default function MeetingPage() {
     return () => { window.removeEventListener('mousedown', onDown, true); window.removeEventListener('click', onClick, true); window.removeEventListener('keydown', onKey) }
   }, [openId])
 
-  const renderRow = ({ p, last, fresh, open }: { p: Project; last: StatusUpdate | null; fresh: Freshness; open: ReturnType<typeof openDateOf> }, inGroup: boolean) => {
+  const renderRow = ({ p, last, fresh, open }: { p: Project; last: StatusUpdate | null; fresh: Freshness | 'na'; open: ReturnType<typeof openDateOf> }, inGroup: boolean) => {
     const auto = autoBy.get(p.id)
                 const pi = phaseIndex(auto?.phase ?? last?.phase)
                 const differs = !!auto && !!last?.phase && last.phase !== auto.phase
@@ -135,7 +147,7 @@ export default function MeetingPage() {
                     <td className="px-3 py-2.5">{last ? <span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${HEALTH_CLS[last.health] ?? ''}`}>{last.health}</span> : <span className="text-slate-300">—</span>}</td>
                     <td className="px-3 py-2.5 text-right">{rc > 0 ? <span className="inline-block px-2 py-0.5 rounded-md border text-[12px] bg-rose-50 text-rose-700 border-rose-200">{rc}件</span> : <span className="text-slate-300">0</span>}</td>
                     <td className="px-3 py-2.5 text-slate-700"><div className={`max-w-[420px] whitespace-pre-wrap ${showRisks ? '' : 'line-clamp-2'}`}>{last?.body || <span className="text-slate-300">—</span>}</div></td>
-                    <td className="px-3 py-2.5"><span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${FRESH_CLS[fresh]}`}>{fresh === 'fresh' ? '更新済 ' : fresh === 'none' ? '' : '未更新 '}{ageLabel(last?.created_at ?? null, now)}</span></td>
+                    <td className="px-3 py-2.5"><span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${FRESH_CLS[fresh]}`}>{fresh === 'fresh' ? '更新済 ' : fresh === 'none' || fresh === 'na' ? '' : '未更新 '}{fresh === 'na' && !last ? '—' : ageLabel(last?.created_at ?? null, now)}</span></td>
                   </tr>
                   {myRisks.length > 0 && (
                     <tr onClick={() => setOpenId(p.id)} className={`border-b border-slate-100 ${rowCls}`}>
@@ -174,7 +186,7 @@ export default function MeetingPage() {
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
           <Tile label="対象の案件" value={`${target.length}件`} />
-          <Tile label="今週の更新" value={`${freshN} / ${target.length}`} tone={freshN === target.length ? 'ok' : 'warn'} />
+          <Tile label="今週の更新" value={`${freshN} / ${needUpdate.length}`} tone={freshN === needUpdate.length ? 'ok' : 'warn'} />
           <Tile label="状態が「遅れ」" value={`${lateN}件`} tone={lateN > 0 ? 'bad' : 'ok'} />
           <Tile label="開いているリスク・ペンディング" value={`${openRisks.filter(r => target.some(p => p.id === r.project_id)).length}件`} />
         </div>
@@ -194,6 +206,10 @@ export default function MeetingPage() {
           </select>
           <button className={chip(onlyStale)} onClick={() => setOnlyStale(!onlyStale)}>今週の更新がない案件だけ</button>
           <button className={chip(showRisks)} onClick={() => setShowRisks(!showRisks)} title="画面共有で、リスク・ペンディングを、開かずに読めます">リスクを一覧に表示</button>
+          <select value="" onChange={e => { if (e.target.value) setOpenId(e.target.value) }} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[13px]" title="一覧に出ていない案件（完了など）に、リスクやコメントを足すときに選びます">
+            <option value="">一覧にない案件を開く…</option>
+            {projects.filter(p => !inScope(p)).map(p => <option key={p.id} value={p.id}>{nameOf(p)}（{p.status}{p.meeting_mode === 'off' ? '・追わない' : ''}）</option>)}
+          </select>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
@@ -219,7 +235,7 @@ export default function MeetingPage() {
                     <td colSpan={8} className="px-3 py-2">
                       <span className="inline-block w-2 h-2 rounded-full mr-2 align-middle" style={{ backgroundColor: BIZ_COLOR[sec.name] ?? '#94A3B8' }} />
                       <span className="text-[14px] font-bold text-slate-900">{sec.name}</span>
-                      <span className="ml-3 text-[12.5px] text-slate-500">{sec.rows.length}件　今週の更新 {sec.rows.filter(r => r.fresh === 'fresh').length}/{sec.rows.length}　開いているリスク {sec.rows.reduce((t, r) => t + (riskCount.get(r.p.id) ?? 0), 0)}件</span>
+                      <span className="ml-3 text-[12.5px] text-slate-500">{sec.rows.length}件　今週の更新 {sec.rows.filter(r => r.fresh === 'fresh').length}/{sec.rows.filter(r => r.fresh !== 'na').length}　開いているリスク {sec.rows.reduce((t, r) => t + (riskCount.get(r.p.id) ?? 0), 0)}件</span>
                     </td>
                   </tr>
                   {sec.units.map(unit => {
@@ -287,6 +303,12 @@ function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose }
 
   useEffect(() => { try { const a = localStorage.getItem('pjb-meeting-author'); if (a && !project.pm_name) setAuthor(a) } catch { /* 読めなくても動く */ } }, [project.pm_name])
 
+  const setMode = async (v: string) => {
+    const { error: e } = await supabase.from('pjb_projects').update({ meeting_mode: v }).eq('id', project.id)
+    if (e) { alert(`切り替えられませんでした：${e.message}`); return }
+    onChanged()
+  }
+
   const saveUpdate = async () => {
     if (!body.trim() && !last) { setError('ひと言を書いてください'); return }
     setBusy(true)
@@ -313,6 +335,20 @@ function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose }
       </div>
 
       <div className="px-4 py-4 space-y-5">
+        <section>
+          <div className="text-[13px] font-medium text-slate-800 mb-1.5">全体会議で追うか</div>
+          {'meeting_mode' in project ? (
+            <>
+              <div className="flex gap-1.5">
+                {MEETING_MODES.map(([v, label]) => (
+                  <button key={v} onClick={() => setMode(v)} className={`px-3 py-1.5 rounded-lg border text-[13px] ${(project.meeting_mode ?? '') === v ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-300'}`}>{label}</button>
+                ))}
+              </div>
+              <div className="text-[11.5px] text-slate-400 mt-1">自動：進行中などは出る。完了は、開いているリスクがあるときだけ出る。「追わない」にすると、一覧から消えます（「一覧にない案件を開く」から、いつでも開けます）。</div>
+            </>
+          ) : <div className="text-[12px] text-amber-700">SQLパッチ036を実行すると、ここで切り替えられます。</div>}
+        </section>
+
         <section>
           <div className="text-[13px] font-medium text-slate-800 mb-2">今週の更新</div>
           <div className="grid grid-cols-2 gap-2 mb-2">

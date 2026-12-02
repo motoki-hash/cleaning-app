@@ -40,6 +40,7 @@ export type Project = {
   bns_budget_cost?: number | null
   bns_budget_profit?: number | null
   schedule_months?: number | null
+  meeting_mode?: string | null    // 全体会議：空＝自動／on＝いつも追う／off＝追わない
   zero_notes?: string | null
   created_at: string
   updated_at: string

@@ -8,6 +8,7 @@ import type { Project, ScheduleSet } from './types'
 // 全体会議（毎週水曜）。建設事業部の定例（火曜）には、最新の情報にしておく。
 export const PHASES = ['企画・設計', '見積・契約', '工事', '検査・OPEN準備', 'OPEN済・是正'] as const
 export const HEALTHS = ['順調', '注意', '遅れ'] as const
+export const MEETING_MODES = [['', '自動'], ['on', 'いつも追う'], ['off', '追わない']] as const
 export const RISK_KINDS = ['リスク', 'ペンディング'] as const
 export const RISK_STATUSES = ['対応中', '回答待ち', '解決'] as const
 export type Phase = typeof PHASES[number]
@@ -104,7 +105,7 @@ export function useMeetingData() {
 
   const reload = useCallback(async () => {
     const [p, u, r, sc, tk, br] = await Promise.all([
-      supabase.from('pjb_projects').select('*').neq('status', '完了').order('name'),
+      supabase.from('pjb_projects').select('*').order('name'),
       supabase.from('pjb_status_updates').select('*').order('created_at', { ascending: false }).limit(3000),
       supabase.from('pjb_risks').select('*').order('created_at', { ascending: false }).limit(3000),
       supabase.from('pjb_schedules').select('*').eq('kind', 'rough'),
