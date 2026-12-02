@@ -33,6 +33,7 @@ export default function MeetingPage() {
   const [business, setBusiness] = useState('all')
   const [pm, setPm] = useState('all')
   const [onlyStale, setOnlyStale] = useState(false)
+  const [showRisks, setShowRisks] = useState(true)   // 画面共有で、開かなくても、リスクが読めるように
   const [openId, setOpenId] = useState<string | null>(null)
   const now = new Date()
 
@@ -69,11 +70,10 @@ export default function MeetingPage() {
         units.set(key, [...(units.get(key) ?? []), r])
       }
       const time = (r: { open: ReturnType<typeof openDateOf> }) => (r.open ? r.open.date.getTime() : Infinity)
-      const list = Array.from(units.values())
+      const unitList = Array.from(units.values())
         .map(u => u.sort((a, b) => (a.p.period_no ?? 99) - (b.p.period_no ?? 99) || time(a) - time(b)))
         .sort((a, b) => Math.min(...a.map(time)) - Math.min(...b.map(time)) || a[0].p.name.localeCompare(b[0].p.name, 'ja'))
-        .flat()
-      return { name, rows: list }
+      return { name, units: unitList, rows: unitList.flat() }
     }).filter(sec => sec.rows.length > 0)
     return sections
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -97,6 +97,64 @@ export default function MeetingPage() {
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('mousedown', onDown, true); window.removeEventListener('click', onClick, true); window.removeEventListener('keydown', onKey) }
   }, [openId])
+
+  const renderRow = ({ p, last, fresh, open }: { p: Project; last: StatusUpdate | null; fresh: Freshness; open: ReturnType<typeof openDateOf> }, inGroup: boolean) => {
+    const auto = autoBy.get(p.id)
+                const pi = phaseIndex(auto?.phase ?? last?.phase)
+                const differs = !!auto && !!last?.phase && last.phase !== auto.phase
+                const days = open ? daysUntil(open.date, now) : null
+                const rc = riskCount.get(p.id) ?? 0
+    const myRisks = showRisks && rc > 0 ? risks.filter(r => r.project_id === p.id && r.status !== '解決') : []
+    const rowCls = `cursor-pointer hover:bg-slate-50 ${openId === p.id ? 'bg-sky-50' : ''}`
+                return (
+                  <Fragment key={p.id}>
+                  <tr onClick={() => setOpenId(p.id)} className={`${myRisks.length ? '' : 'border-b border-slate-100'} ${rowCls}`}>
+                    <td className={`px-3 py-2.5 ${inGroup ? 'pl-7' : ''}`}>
+                      <div className="font-medium text-slate-900">{inGroup ? (periodLabelOf(p) || p.name) : nameOf(p)}</div>
+                      <div className="text-[12px] text-slate-400">{inGroup ? '' : normalizeBusiness(p.business)}{p.room_count ? `${inGroup ? '' : '・'}${p.room_count}室` : ''}{p.status !== '進行中' ? `${inGroup && !p.room_count ? '' : '・'}${p.status}` : ''}</div>
+                    </td>
+                    <td className="px-3 py-2.5 text-slate-700">{p.pm_name || <span className="text-slate-300">未設定</span>}</td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex gap-0.5">
+                        {PHASES.map((ph, i) => <span key={ph} title={ph} className={`h-2 flex-1 rounded-sm ${pi < 0 ? 'bg-slate-200' : i < pi ? 'bg-sky-400' : i === pi ? 'bg-sky-600' : 'bg-slate-200'}`} />)}
+                      </div>
+                      <div className="text-[12px] text-slate-500 mt-1">
+                        {pi >= 0 ? PHASES[pi] : '未入力'}
+                        {auto && <span className="ml-1 text-[11px] text-sky-700" title={`スケジュール「${auto.scheduleName}」${auto.viaOnly ? '（確定の印はなく、版が1つだけのため）' : '（確定）'}から自動`}>自動</span>}
+                        {differs && <span className="ml-1 text-[11px] text-amber-700" title={`最新の更新では「${last!.phase}」と入力されています`}>更新と違う</span>}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      {open ? (
+                        <>
+                          <div className="text-slate-800 tabular-nums">{open.approx ? '約 ' : ''}{fmtYmdJa(open.date)}</div>
+                          <div className={`text-[12px] tabular-nums ${days !== null && days < 0 ? 'text-slate-400' : days !== null && days <= 30 ? 'text-rose-600' : 'text-slate-500'}`}>{days === null ? '' : days < 0 ? `${-days}日経過` : days === 0 ? '本日' : `あと${days}日`}</div>
+                        </>
+                      ) : <span className="text-slate-300">未設定</span>}
+                    </td>
+                    <td className="px-3 py-2.5">{last ? <span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${HEALTH_CLS[last.health] ?? ''}`}>{last.health}</span> : <span className="text-slate-300">—</span>}</td>
+                    <td className="px-3 py-2.5 text-right">{rc > 0 ? <span className="inline-block px-2 py-0.5 rounded-md border text-[12px] bg-rose-50 text-rose-700 border-rose-200">{rc}件</span> : <span className="text-slate-300">0</span>}</td>
+                    <td className="px-3 py-2.5 text-slate-700"><div className={`max-w-[420px] whitespace-pre-wrap ${showRisks ? '' : 'line-clamp-2'}`}>{last?.body || <span className="text-slate-300">—</span>}</div></td>
+                    <td className="px-3 py-2.5"><span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${FRESH_CLS[fresh]}`}>{fresh === 'fresh' ? '更新済 ' : fresh === 'none' ? '' : '未更新 '}{ageLabel(last?.created_at ?? null, now)}</span></td>
+                  </tr>
+                  {myRisks.length > 0 && (
+                    <tr onClick={() => setOpenId(p.id)} className={`border-b border-slate-100 ${rowCls}`}>
+                      <td colSpan={8} className={`pb-2.5 pr-3 ${inGroup ? 'pl-7' : 'pl-3'}`}>
+                        <div className="grid gap-1 border-l-2 border-rose-200 pl-3">
+                          {myRisks.map(r => (
+                            <div key={r.id} className="flex items-start gap-2 text-[12.5px] leading-snug">
+                              <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] ${r.kind === 'リスク' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-violet-50 text-violet-700 border-violet-200'}`}>{r.kind}</span>
+                              <span className="text-slate-800 whitespace-pre-wrap">{r.title}</span>
+                              <span className="shrink-0 text-slate-400">{r.status !== '対応中' ? `${r.status}　` : ''}{r.owner ? `担当 ${r.owner}　` : ''}{r.due_date ? `期限 ${r.due_date.slice(5).replace('-', '/')}` : ''}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
+                )
+  }
 
   const chip = (on: boolean) => `px-3 py-1.5 rounded-full border text-[13px] whitespace-nowrap ${on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`
 
@@ -135,6 +193,7 @@ export default function MeetingPage() {
             <option value="__none">担当が未設定</option>
           </select>
           <button className={chip(onlyStale)} onClick={() => setOnlyStale(!onlyStale)}>今週の更新がない案件だけ</button>
+          <button className={chip(showRisks)} onClick={() => setShowRisks(!showRisks)} title="画面共有で、リスク・ペンディングを、開かずに読めます">リスクを一覧に表示</button>
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
@@ -163,44 +222,19 @@ export default function MeetingPage() {
                       <span className="ml-3 text-[12.5px] text-slate-500">{sec.rows.length}件　今週の更新 {sec.rows.filter(r => r.fresh === 'fresh').length}/{sec.rows.length}　開いているリスク {sec.rows.reduce((t, r) => t + (riskCount.get(r.p.id) ?? 0), 0)}件</span>
                     </td>
                   </tr>
-                  {sec.rows.map(({ p, last, fresh, open }) => {
-                const auto = autoBy.get(p.id)
-                const pi = phaseIndex(auto?.phase ?? last?.phase)
-                const differs = !!auto && !!last?.phase && last.phase !== auto.phase
-                const days = open ? daysUntil(open.date, now) : null
-                const rc = riskCount.get(p.id) ?? 0
-                return (
-                  <tr key={p.id} onClick={() => setOpenId(p.id)} className={`border-b border-slate-100 cursor-pointer hover:bg-slate-50 ${openId === p.id ? 'bg-sky-50' : ''}`}>
-                    <td className="px-3 py-2.5">
-                      <div className="font-medium text-slate-900">{nameOf(p)}</div>
-                      <div className="text-[12px] text-slate-400">{normalizeBusiness(p.business)}{p.room_count ? `・${p.room_count}室` : ''}{p.status !== '進行中' ? `・${p.status}` : ''}</div>
-                    </td>
-                    <td className="px-3 py-2.5 text-slate-700">{p.pm_name || <span className="text-slate-300">未設定</span>}</td>
-                    <td className="px-3 py-2.5">
-                      <div className="flex gap-0.5">
-                        {PHASES.map((ph, i) => <span key={ph} title={ph} className={`h-2 flex-1 rounded-sm ${pi < 0 ? 'bg-slate-200' : i < pi ? 'bg-sky-400' : i === pi ? 'bg-sky-600' : 'bg-slate-200'}`} />)}
-                      </div>
-                      <div className="text-[12px] text-slate-500 mt-1">
-                        {pi >= 0 ? PHASES[pi] : '未入力'}
-                        {auto && <span className="ml-1 text-[11px] text-sky-700" title={`スケジュール「${auto.scheduleName}」${auto.viaOnly ? '（確定の印はなく、版が1つだけのため）' : '（確定）'}から自動`}>自動</span>}
-                        {differs && <span className="ml-1 text-[11px] text-amber-700" title={`最新の更新では「${last!.phase}」と入力されています`}>更新と違う</span>}
-                      </div>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      {open ? (
-                        <>
-                          <div className="text-slate-800 tabular-nums">{open.approx ? '約 ' : ''}{fmtYmdJa(open.date)}</div>
-                          <div className={`text-[12px] tabular-nums ${days !== null && days < 0 ? 'text-slate-400' : days !== null && days <= 30 ? 'text-rose-600' : 'text-slate-500'}`}>{days === null ? '' : days < 0 ? `${-days}日経過` : days === 0 ? '本日' : `あと${days}日`}</div>
-                        </>
-                      ) : <span className="text-slate-300">未設定</span>}
-                    </td>
-                    <td className="px-3 py-2.5">{last ? <span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${HEALTH_CLS[last.health] ?? ''}`}>{last.health}</span> : <span className="text-slate-300">—</span>}</td>
-                    <td className="px-3 py-2.5 text-right">{rc > 0 ? <span className="inline-block px-2 py-0.5 rounded-md border text-[12px] bg-rose-50 text-rose-700 border-rose-200">{rc}件</span> : <span className="text-slate-300">0</span>}</td>
-                    <td className="px-3 py-2.5 text-slate-700"><div className="line-clamp-2 max-w-[420px] whitespace-pre-wrap">{last?.body || <span className="text-slate-300">—</span>}</div></td>
-                    <td className="px-3 py-2.5"><span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${FRESH_CLS[fresh]}`}>{fresh === 'fresh' ? '更新済 ' : fresh === 'none' ? '' : '未更新 '}{ageLabel(last?.created_at ?? null, now)}</span></td>
-                  </tr>
-                )
-              })}
+                  {sec.units.map(unit => {
+                    const grouped = unit.length > 1 && !!unit[0].p.group_id
+                    return (
+                      <Fragment key={unit[0].p.group_id ?? unit[0].p.id}>
+                        {grouped && (
+                          <tr className="border-b border-slate-100">
+                            <td colSpan={8} className="pl-3 pr-3 pt-2.5 pb-0.5 text-[13px] font-semibold text-slate-900">{unit[0].p.name}<span className="ml-2 text-[12px] font-normal text-slate-400">{unit.length}期</span></td>
+                          </tr>
+                        )}
+                        {unit.map(r => renderRow(r, grouped))}
+                      </Fragment>
+                    )
+                  })}
                 </Fragment>
               ))}
             </tbody>
