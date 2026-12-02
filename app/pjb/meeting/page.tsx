@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import TopShell from '../components/TopShell'
 import { periodLabelOf } from '@/lib/pjb/periods'
-import { normalizeBusiness } from '@/lib/pjb/constants'
+import { normalizeBusiness, BUSINESSES, UNCLASSIFIED } from '@/lib/pjb/constants'
 import {
   PHASES, HEALTHS, RISK_KINDS, RISK_STATUSES, phaseIndex, freshnessOf, ageLabel, openDateOf, daysUntil, fmtYmdJa, cycleStart,
   useMeetingData, type Freshness, type Risk, type StatusUpdate,
@@ -23,6 +23,7 @@ const FRESH_CLS: Record<Freshness, string> = {
   due: 'bg-rose-50 text-rose-700 border-rose-200',
   none: 'bg-rose-50 text-rose-700 border-rose-200',
 }
+const BIZ_COLOR: Record<string, string> = { 'illi Stays & Hotels': '#008CE3', 'Kyo Residence': '#796EFF', 'Setup Office': '#059669' }
 const nameOf = (p: Project) => `${p.name}${periodLabelOf(p) ? ` ${periodLabelOf(p)}` : ''}`
 const md = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}` }
 
@@ -50,7 +51,7 @@ export default function MeetingPage() {
   const businesses = useMemo(() => Array.from(new Set(projects.map(p => normalizeBusiness(p.business)))), [projects])
   const pms = useMemo(() => Array.from(new Set(projects.map(p => p.pm_name || '').filter(Boolean))), [projects])
 
-  const rows = useMemo(() => {
+  const sections = useMemo(() => {
     const list = projects.filter(p => statuses.includes(p.status)
       && (business === 'all' || normalizeBusiness(p.business) === business)
       && (pm === 'all' || (pm === '__none' ? !p.pm_name : p.pm_name === pm)))
@@ -59,11 +60,22 @@ export default function MeetingPage() {
       return { p, last, fresh: freshnessOf(last?.created_at ?? null, now), open: openDateOf(p, autoBy.get(p.id)?.openWeek) }
     })
     const filtered = onlyStale ? withInfo.filter(r => r.fresh !== 'fresh') : withInfo
-    return filtered.sort((a, b) => {
-      const ad = a.open ? a.open.date.getTime() : Infinity
-      const bd = b.open ? b.open.date.getTime() : Infinity
-      return ad - bd || a.p.name.localeCompare(b.p.name, 'ja')
-    })
+    // 事業ごとにまとめる。同じ案件の期（group_idが同じ）は、続けて並べる。案件どうしは、OPEN予定の早い順
+    const sections = [...BUSINESSES, UNCLASSIFIED].map(name => {
+      const inBiz = filtered.filter(r => normalizeBusiness(r.p.business) === name)
+      const units = new Map<string, typeof inBiz>()
+      for (const r of inBiz) {
+        const key = r.p.group_id ?? r.p.id
+        units.set(key, [...(units.get(key) ?? []), r])
+      }
+      const time = (r: { open: ReturnType<typeof openDateOf> }) => (r.open ? r.open.date.getTime() : Infinity)
+      const list = Array.from(units.values())
+        .map(u => u.sort((a, b) => (a.p.period_no ?? 99) - (b.p.period_no ?? 99) || time(a) - time(b)))
+        .sort((a, b) => Math.min(...a.map(time)) - Math.min(...b.map(time)) || a[0].p.name.localeCompare(b[0].p.name, 'ja'))
+        .flat()
+      return { name, rows: list }
+    }).filter(sec => sec.rows.length > 0)
+    return sections
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projects, statuses, business, pm, onlyStale, lastBy, autoBy])
 
@@ -141,8 +153,17 @@ export default function MeetingPage() {
             </thead>
             <tbody>
               {loading && <tr><td colSpan={8} className="text-center text-slate-400 py-10">読み込み中…</td></tr>}
-              {!loading && rows.length === 0 && <tr><td colSpan={8} className="text-center text-slate-400 py-10">該当する案件がありません</td></tr>}
-              {rows.map(({ p, last, fresh, open }) => {
+              {!loading && sections.length === 0 && <tr><td colSpan={8} className="text-center text-slate-400 py-10">該当する案件がありません</td></tr>}
+              {sections.map(sec => (
+                <Fragment key={sec.name}>
+                  <tr className="bg-slate-50 border-y border-slate-200">
+                    <td colSpan={8} className="px-3 py-2">
+                      <span className="inline-block w-2 h-2 rounded-full mr-2 align-middle" style={{ backgroundColor: BIZ_COLOR[sec.name] ?? '#94A3B8' }} />
+                      <span className="text-[14px] font-bold text-slate-900">{sec.name}</span>
+                      <span className="ml-3 text-[12.5px] text-slate-500">{sec.rows.length}件　今週の更新 {sec.rows.filter(r => r.fresh === 'fresh').length}/{sec.rows.length}　開いているリスク {sec.rows.reduce((t, r) => t + (riskCount.get(r.p.id) ?? 0), 0)}件</span>
+                    </td>
+                  </tr>
+                  {sec.rows.map(({ p, last, fresh, open }) => {
                 const auto = autoBy.get(p.id)
                 const pi = phaseIndex(auto?.phase ?? last?.phase)
                 const differs = !!auto && !!last?.phase && last.phase !== auto.phase
@@ -180,6 +201,8 @@ export default function MeetingPage() {
                   </tr>
                 )
               })}
+                </Fragment>
+              ))}
             </tbody>
           </table>
         </div>
