@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { addDays, diffDays, parseYmd, roughWeekStart } from './schedule'
-import type { Project } from './types'
+import { addDays, diffDays, parseYmd, roughFirstWeekStart, roughWeekStart } from './schedule'
+import type { Project, ScheduleSet } from './types'
 
 // 全体会議（毎週水曜）。建設事業部の定例（火曜）には、最新の情報にしておく。
 export const PHASES = ['企画・設計', '見積・契約', '工事', '検査・OPEN準備', 'OPEN済・是正'] as const
@@ -44,10 +44,47 @@ export function ageLabel(iso: string | null, now: Date = new Date()): string {
 }
 
 // OPEN予定：入居前スケジュールの基準OPEN日があればそれ、なければ概算スケジュールのOPEN週の初日（目安）
-export function openDateOf(p: Pick<Project, 'open_date' | 'schedule_base_date' | 'schedule_open_week'>): { date: Date; approx: boolean } | null {
+export function openDateOf(p: Pick<Project, 'open_date' | 'schedule_base_date' | 'schedule_open_week'>, openWeek?: number | null): { date: Date; approx: boolean } | null {
   if (p.open_date) return { date: parseYmd(p.open_date), approx: false }
-  if (p.schedule_base_date && p.schedule_open_week != null) return { date: roughWeekStart(parseYmd(p.schedule_base_date), p.schedule_open_week), approx: true }
+  const w = openWeek ?? p.schedule_open_week
+  if (p.schedule_base_date && w != null) return { date: roughWeekStart(parseYmd(p.schedule_base_date), w), approx: true }
   return null
+}
+
+// ---- フェーズの自動判定：確定した概算スケジュールの、今日の週の工程から決める ----
+type SchedTask = { id: string; project_id: string; schedule_id: string | null; category: string }
+type SchedBar = { task_id: string; schedule_id: string | null; start_week: number | null; length_weeks: number | null }
+export type AutoPhase = { phase: Phase; scheduleName: string; viaOnly: boolean; openWeek: number | null }
+
+// 工程の区分 → フェーズ。ここに無い区分（OPEN準備・搬入・運営など）は、工事が終わったあとの「検査・OPEN準備」として扱う
+const PHASE_OF_CATEGORY: Record<string, number> = { '企画・設計': 0, '予算・契約': 1, '工事': 2, 'インフラ': 2, '検査': 3, '是正': 4 }
+const LATE_CATEGORIES = new Set(['OPEN準備', '搬入', '運営', '撮影', '清掃', '営業', 'OPEN'])
+
+export function autoPhaseOf(project: Project, sched: ScheduleSet, tasks: SchedTask[], bars: SchedBar[], now: Date = new Date()): { phase: Phase; openWeek: number | null } | null {
+  if (!project.schedule_base_date) return null
+  const idx = Math.floor(diffDays(roughFirstWeekStart(parseYmd(project.schedule_base_date)), new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 7)
+  const openWeek = sched.open_week ?? project.schedule_open_week ?? null
+  const mine = new Map(tasks.filter(t => t.schedule_id === sched.id).map(t => [t.id, t.category]))
+  const spans: Array<{ cat: string; from: number; to: number }> = []
+  for (const b of bars) {
+    const cat = mine.get(b.task_id)
+    if (!cat || b.start_week == null || b.length_weeks == null) continue
+    spans.push({ cat, from: b.start_week, to: b.start_week + b.length_weeks - 1 })
+  }
+  if (spans.length === 0) return null
+  if (openWeek != null && idx >= openWeek) return { phase: PHASES[4], openWeek }
+  const levelOf = (cat: string) => PHASE_OF_CATEGORY[cat] ?? (LATE_CATEGORIES.has(cat) ? 3 : 0)
+  const active = spans.filter(s => s.from <= idx && idx <= s.to)
+  const coreActive = active.filter(s => s.cat in PHASE_OF_CATEGORY).map(s => PHASE_OF_CATEGORY[s.cat])
+  let level: number
+  if (coreActive.length) level = Math.max(...coreActive)           // 設計・契約・工事・検査が動いている週：そのうち、いちばん進んだもの
+  else if (active.length) level = 3                                 // OPEN準備などだけが動いている週
+  else {
+    // どの工程も動いていない週：すでに始まった工程のうち、いちばん進んだもの（何も始まっていなければ、最初）
+    const started = spans.filter(s => s.from <= idx)
+    level = started.length ? Math.max(...started.map(s => levelOf(s.cat))) : 0
+  }
+  return { phase: PHASES[Math.min(level, 4)], openWeek }
 }
 export const daysUntil = (d: Date, now: Date = new Date()) => diffDays(new Date(now.getFullYear(), now.getMonth(), now.getDate()), d)
 export const fmtYmdJa = (d: Date) => `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
@@ -58,22 +95,41 @@ export type MeetingData = {
   projects: Project[]
   updates: StatusUpdate[]   // 新しい順
   risks: Risk[]
+  autoBy: Map<string, AutoPhase>   // 案件ID → 確定スケジュールから自動で決めたフェーズ
 }
 
 export function useMeetingData() {
-  const [data, setData] = useState<MeetingData>({ ready: true, projects: [], updates: [], risks: [] })
+  const [data, setData] = useState<MeetingData>({ ready: true, projects: [], updates: [], risks: [], autoBy: new Map() })
   const [loading, setLoading] = useState(true)
 
   const reload = useCallback(async () => {
-    const [p, u, r] = await Promise.all([
+    const [p, u, r, sc, tk, br] = await Promise.all([
       supabase.from('pjb_projects').select('*').neq('status', '完了').order('name'),
       supabase.from('pjb_status_updates').select('*').order('created_at', { ascending: false }).limit(3000),
       supabase.from('pjb_risks').select('*').order('created_at', { ascending: false }).limit(3000),
+      supabase.from('pjb_schedules').select('*').eq('kind', 'rough'),
+      supabase.from('pjb_schedule_tasks').select('id, project_id, schedule_id, category').eq('kind', 'rough').limit(10000),
+      supabase.from('pjb_schedule_bars').select('task_id, schedule_id, start_week, length_weeks').eq('kind', 'rough').limit(20000),
     ])
     const ready = !u.error && !r.error
+    const projects = (p.data || []) as Project[]
+
+    // 確定した版（なければ、版が1つだけの案件は、その版）から、フェーズを自動で決める
+    const autoBy = new Map<string, AutoPhase>()
+    const scheds = (sc.data || []) as ScheduleSet[]
+    const tasks = (tk.data || []) as SchedTask[]
+    const bars = (br.data || []) as SchedBar[]
+    for (const pr of projects) {
+      const mine = scheds.filter(x => x.project_id === pr.id)
+      const final = mine.find(x => x.is_final)
+      const pick = final ?? (mine.length === 1 ? mine[0] : null)
+      if (!pick) continue
+      const r2 = autoPhaseOf(pr, pick, tasks.filter(t => t.project_id === pr.id), bars, new Date())
+      if (r2) autoBy.set(pr.id, { phase: r2.phase, scheduleName: pick.name, viaOnly: !final, openWeek: r2.openWeek })
+    }
+
     setData({
-      ready,
-      projects: (p.data || []) as Project[],
+      ready, projects, autoBy,
       updates: ready ? (u.data || []) as StatusUpdate[] : [],
       risks: ready ? (r.data || []) as Risk[] : [],
     })

@@ -27,7 +27,7 @@ const nameOf = (p: Project) => `${p.name}${periodLabelOf(p) ? ` ${periodLabelOf(
 const md = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}` }
 
 export default function MeetingPage() {
-  const { ready, projects, updates, risks, loading, reload } = useMeetingData()
+  const { ready, projects, updates, risks, autoBy, loading, reload } = useMeetingData()
   const [statuses, setStatuses] = useState<string[]>(['進行中'])
   const [business, setBusiness] = useState('all')
   const [pm, setPm] = useState('all')
@@ -56,7 +56,7 @@ export default function MeetingPage() {
       && (pm === 'all' || (pm === '__none' ? !p.pm_name : p.pm_name === pm)))
     const withInfo = list.map(p => {
       const last = lastBy.get(p.id) ?? null
-      return { p, last, fresh: freshnessOf(last?.created_at ?? null, now), open: openDateOf(p) }
+      return { p, last, fresh: freshnessOf(last?.created_at ?? null, now), open: openDateOf(p, autoBy.get(p.id)?.openWeek) }
     })
     const filtered = onlyStale ? withInfo.filter(r => r.fresh !== 'fresh') : withInfo
     return filtered.sort((a, b) => {
@@ -65,7 +65,7 @@ export default function MeetingPage() {
       return ad - bd || a.p.name.localeCompare(b.p.name, 'ja')
     })
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, statuses, business, pm, onlyStale, lastBy])
+  }, [projects, statuses, business, pm, onlyStale, lastBy, autoBy])
 
   const target = projects.filter(p => statuses.includes(p.status))
   const freshN = target.filter(p => freshnessOf(lastBy.get(p.id)?.created_at ?? null, now) === 'fresh').length
@@ -143,7 +143,9 @@ export default function MeetingPage() {
               {loading && <tr><td colSpan={8} className="text-center text-slate-400 py-10">読み込み中…</td></tr>}
               {!loading && rows.length === 0 && <tr><td colSpan={8} className="text-center text-slate-400 py-10">該当する案件がありません</td></tr>}
               {rows.map(({ p, last, fresh, open }) => {
-                const pi = phaseIndex(last?.phase)
+                const auto = autoBy.get(p.id)
+                const pi = phaseIndex(auto?.phase ?? last?.phase)
+                const differs = !!auto && !!last?.phase && last.phase !== auto.phase
                 const days = open ? daysUntil(open.date, now) : null
                 const rc = riskCount.get(p.id) ?? 0
                 return (
@@ -157,7 +159,11 @@ export default function MeetingPage() {
                       <div className="flex gap-0.5">
                         {PHASES.map((ph, i) => <span key={ph} title={ph} className={`h-2 flex-1 rounded-sm ${pi < 0 ? 'bg-slate-200' : i < pi ? 'bg-sky-400' : i === pi ? 'bg-sky-600' : 'bg-slate-200'}`} />)}
                       </div>
-                      <div className="text-[12px] text-slate-500 mt-1">{pi >= 0 ? PHASES[pi] : '未入力'}</div>
+                      <div className="text-[12px] text-slate-500 mt-1">
+                        {pi >= 0 ? PHASES[pi] : '未入力'}
+                        {auto && <span className="ml-1 text-[11px] text-sky-700" title={`スケジュール「${auto.scheduleName}」${auto.viaOnly ? '（確定の印はなく、版が1つだけのため）' : '（確定）'}から自動`}>自動</span>}
+                        {differs && <span className="ml-1 text-[11px] text-amber-700" title={`最新の更新では「${last!.phase}」と入力されています`}>更新と違う</span>}
+                      </div>
                     </td>
                     <td className="px-3 py-2.5">
                       {open ? (
@@ -178,7 +184,7 @@ export default function MeetingPage() {
           </table>
         </div>
         <p className="text-[12px] text-slate-400 mt-2 leading-relaxed">
-          行を押すと、更新の入力・リスクの登録ができます。「更新済」は、今週（{md(cycleStart(now).toISOString())} 18時から）に更新があること。OPEN予定は、入居前スケジュールの基準OPEN日、なければ概算スケジュールのOPEN週の初日（約）です。
+          行を押すと、更新の入力・リスクの登録ができます。「更新済」は、今週（{md(cycleStart(now).toISOString())} 18時から）に更新があること。フェーズは、確定した概算スケジュールの、今日の週の工程から自動で決まります（スケジュールがない案件は、更新で選んだ値）。OPEN予定は、入居前スケジュールの基準OPEN日、なければ概算スケジュールのOPEN週の初日（約）です。
         </p>
       </div>
 
@@ -189,6 +195,7 @@ export default function MeetingPage() {
           updates={updates.filter(u => u.project_id === openProject.id)}
           risks={risks.filter(r => r.project_id === openProject.id)}
           ready={ready}
+          autoPhase={autoBy.get(openProject.id)?.phase ?? null}
           onChanged={reload}
           onClose={() => setOpenId(null)}
         />
@@ -208,11 +215,11 @@ function Tile({ label, value, tone }: { label: string; value: string; tone?: 'ok
 }
 
 // ---- 案件の詳細パネル（更新の入力・リスク／ペンディング・履歴）----
-function Panel({ project, updates, risks, ready, onChanged, onClose }: {
-  project: Project; updates: StatusUpdate[]; risks: Risk[]; ready: boolean; onChanged: () => void; onClose: () => void
+function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose }: {
+  project: Project; updates: StatusUpdate[]; risks: Risk[]; ready: boolean; autoPhase: string | null; onChanged: () => void; onClose: () => void
 }) {
   const last = updates[0]
-  const [phase, setPhase] = useState(last?.phase ?? '')
+  const [phase, setPhase] = useState(autoPhase ?? last?.phase ?? '')
   const [health, setHealth] = useState(last?.health ?? '順調')
   const [body, setBody] = useState('')
   const [author, setAuthor] = useState(project.pm_name || '')
@@ -252,7 +259,7 @@ function Panel({ project, updates, risks, ready, onChanged, onClose }: {
         <section>
           <div className="text-[13px] font-medium text-slate-800 mb-2">今週の更新</div>
           <div className="grid grid-cols-2 gap-2 mb-2">
-            <label className="text-[12px] text-slate-500">フェーズ
+            <label className="text-[12px] text-slate-500">フェーズ{autoPhase ? '（確定スケジュールから自動）' : ''}
               <select value={phase} onChange={e => setPhase(e.target.value)} className="mt-1 w-full px-2 py-2 rounded-lg border border-slate-300 bg-white text-[13px] text-slate-800">
                 <option value="">未選択</option>
                 {PHASES.map(p => <option key={p} value={p}>{p}</option>)}

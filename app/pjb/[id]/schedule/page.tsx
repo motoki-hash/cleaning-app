@@ -365,6 +365,19 @@ export default function SchedulePage() {
     await loadSchedule()
   }
 
+  // 概算スケジュールの版を「確定」にする（案件ごとに1つ）。もう一度押すと、外す
+  const toggleFinal = async () => {
+    if (!activeSchedule || kind !== 'rough') return
+    setBusy(true)
+    const makeFinal = !activeSchedule.is_final
+    const off = await supabase.from('pjb_schedules').update({ is_final: false }).eq('project_id', id).eq('kind', 'rough')
+    const on = makeFinal && !off.error ? await supabase.from('pjb_schedules').update({ is_final: true }).eq('id', activeSchedule.id) : null
+    setBusy(false)
+    const err = off.error ?? on?.error
+    if (err) { alert(`確定の印をつけられませんでした：${err.message}`); return }
+    await loadSchedule()
+  }
+
   const deleteSchedule = async () => {
     if (!activeSchedule) return
     if (!confirm(`「${activeSchedule.name}」の${kindLabel[kind]}を削除します。中の工程とバーもすべて消えます（元に戻せません）。よろしいですか？`)) return
@@ -918,13 +931,16 @@ export default function SchedulePage() {
                 activeSchedule?.id === sc.id ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
               }`}
             >
-              {sc.name}
+              {sc.name}{sc.is_final ? <span className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded ${activeSchedule?.id === sc.id ? 'bg-white/25' : 'bg-emerald-50 text-emerald-700'}`}>確定</span> : null}
             </button>
           ))}
           <button onClick={() => setSchedDialog('add')} disabled={busy}
             className="text-[13px] px-3 py-1.5 rounded-full border border-dashed border-slate-300 bg-white text-slate-500 hover:text-slate-800">＋ 版を追加</button>
           {activeSchedule && (
             <span className="flex items-center gap-3 ml-2 text-[12.5px] text-slate-400">
+              {kind === 'rough' && 'is_final' in activeSchedule && (
+                <button onClick={toggleFinal} disabled={busy} className={activeSchedule.is_final ? 'text-emerald-700 hover:text-emerald-900' : 'hover:text-slate-700'} title="確定にすると、全体会議の「フェーズ」が、この版から自動で決まります">{activeSchedule.is_final ? '確定を外す' : 'この版を確定にする'}</button>
+              )}
               <button onClick={() => setSchedDialog('rename')} className="hover:text-slate-700">名前を変更</button>
               <button onClick={() => createSchedule(`${activeSchedule.name}（コピー）`, true)} disabled={busy} className="hover:text-slate-700">複製</button>
               <button onClick={() => setSchedDialog('copyTo')} className="hover:text-slate-700">別の案件にコピー</button>
