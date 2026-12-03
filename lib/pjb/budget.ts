@@ -23,7 +23,9 @@ export async function applyBudgetDelta(params: {
   if (fetchErr || !current) return { error: fetchErr?.message || 'カテゴリーが見つかりません' }
 
   const before = current.latest_budget as number
-  const after = Math.max(before + delta, 0)
+  // マイナスの内訳（返金など）があると、合計がマイナスになることがある。0で止めると、
+  // その内訳を消したときに最新予算がずれるので、そのまま足し引きする
+  const after = before + delta
 
   const { error: updateErr } = await supabase
     .from('pjb_budget_categories')
