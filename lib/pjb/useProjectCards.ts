@@ -23,6 +23,7 @@ export type ProjectCardData = {
   alertCount: number
   pmNames: string[]          // 進行管理の担当者（担当者の割り当てから。複数名OK）
   qaNames: string[]          // 品質管理の担当者
+  designNames: string[]      // デザインの担当者
 }
 
 // 前に読み込んだ一覧を覚えておき、ページを切り替えたとき空の「読み込み中」を挟まず、すぐ表示して裏で更新する
@@ -82,6 +83,7 @@ export function useProjectCards(enabled: boolean) {
         alertCount: alerts.length,
         pmNames: namesOf(project.id, '進行管理', project.pm_name),
         qaNames: namesOf(project.id, '品質管理', project.qa_name),
+        designNames: namesOf(project.id, 'デザイン'),
       }
     })
     cardsCache = result

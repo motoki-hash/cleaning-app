@@ -36,6 +36,7 @@ export default function PjbHomePage() {
   const [showNew, setShowNew] = useState(false)
   const [businessFilter, setBusinessFilter] = useState<string>('すべて')
   const [sortKey, setSortKey] = useState<SortKey>('newest')
+  const [person, setPerson] = useState('')   // 担当者で絞り込む（進行管理・品質管理・デザインのどれかに入っている案件）
   // ダッシュボードのタイル・事業別の行から開いたときは、その条件で絞り込む（?filter=進行中 / ?biz=事業名）
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
@@ -43,6 +44,7 @@ export default function PjbHomePage() {
     if (f && ['未着手', '進行中', '完了', '予算超過', '要対応あり', '今期売上'].includes(f)) setFilter(f)
     const bz = q.get('biz')
     if (bz) setBusinessFilter(bz)
+    try { setPerson(window.localStorage.getItem('pjb-list-person') || '') } catch { /* 保存できなくても使える */ }
   }, [])
 
   useEffect(() => {
@@ -58,6 +60,7 @@ export default function PjbHomePage() {
   const filtered = useMemo(() => {
     const list = cards.filter(c => {
       if (businessFilter !== 'すべて' && c.business !== businessFilter) return false
+      if (person && !c.pmNames.includes(person) && !c.qaNames.includes(person) && !c.designNames.includes(person)) return false
       if (query && !c.project.name.includes(query)) return false
       if (filter === '未着手') return c.project.status === '未着手'
       if (filter === '進行中') return c.project.status === '進行中'
@@ -79,7 +82,7 @@ export default function PjbHomePage() {
       margin: (a, b) => margin(b) - margin(a),
     }
     return list.sort(cmp[sortKey])
-  }, [cards, isOver, query, filter, businessFilter, sortKey])
+  }, [cards, isOver, query, filter, businessFilter, sortKey, person])
 
   // 期のある案件（group_idが同じ）は、1枚のカードにまとめる。絞り込みに合う期が1つでもあれば表示し、合計は全期で出す
   const units = (() => {
@@ -99,6 +102,16 @@ export default function PjbHomePage() {
 
   // 事業の並び（登録している事業 → 未分類）。案件がある事業だけ、絞り込みの候補に出す
   const businessNames = [...BUSINESSES, UNCLASSIFIED]
+  // 担当者の候補：進行管理・品質管理・デザインのどれかに入っている人。いまの事業の絞り込みに関係なく、全案件から集める
+  const people = useMemo(() => {
+    const count = new Map<string, number>()
+    for (const c of cards) for (const n of new Set([...c.pmNames, ...c.qaNames, ...c.designNames])) count.set(n, (count.get(n) ?? 0) + 1)
+    return Array.from(count.entries()).sort((a, b) => a[0].localeCompare(b[0], 'ja'))
+  }, [cards])
+  const choosePerson = (n: string) => {
+    setPerson(n)
+    try { window.localStorage.setItem('pjb-list-person', n) } catch { /* 保存できなくても使える */ }
+  }
 
   if (!checked) return null
 
@@ -162,6 +175,15 @@ export default function PjbHomePage() {
               </button>
             ))}
           </div>
+          <label className="flex items-center gap-1.5 text-[13px] text-slate-600">
+            担当者
+            <select value={person} onChange={e => choosePerson(e.target.value)} aria-label="担当者で絞り込む"
+              className={`border rounded-lg px-2 py-1.5 text-[13px] ${person ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white'}`}>
+              <option value="">全員</option>
+              {people.map(([n, k]) => <option key={n} value={n}>{n}（{k}件）</option>)}
+              {person && !people.some(([n]) => n === person) && <option value={person}>{person}</option>}
+            </select>
+          </label>
           <label className="flex items-center gap-1.5 text-[13px] text-slate-600">
             並べ替え
             <select value={sortKey} onChange={e => setSortKey(e.target.value as SortKey)} className="border border-slate-200 bg-white rounded-lg px-2 py-1.5 text-[13px]">
@@ -268,7 +290,7 @@ function ProjectCard({ data }: { data: ProjectCardData }) {
         </div>
       </div>
 
-      <Assignees pm={data.pmNames} qa={data.qaNames} />
+      <Assignees pm={data.pmNames} qa={data.qaNames} design={data.designNames} />
       <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
         <div
           className={`h-full ${over ? 'bg-rose-500' : 'bg-emerald-500'}`}
@@ -282,12 +304,13 @@ function ProjectCard({ data }: { data: ProjectCardData }) {
 
 // 期のある案件のカード：全期の合計と、期ごとの行（期を押すと、その期の案件ページへ）
 // 進行管理・品質管理の担当者（複数名OK）。ない役割は出さない
-function Assignees({ pm, qa }: { pm: string[]; qa: string[] }) {
-  if (pm.length === 0 && qa.length === 0) return null
+function Assignees({ pm, qa, design }: { pm: string[]; qa: string[]; design: string[] }) {
+  if (pm.length === 0 && qa.length === 0 && design.length === 0) return null
   return (
     <div className="text-[12px] text-slate-500 mb-2">
       {pm.length > 0 && <span className="mr-3">進行 {pm.join('・')}</span>}
-      {qa.length > 0 && <span>品質 {qa.join('・')}</span>}
+      {qa.length > 0 && <span className="mr-3">品質 {qa.join('・')}</span>}
+      {design.length > 0 && <span>デザイン {design.join('・')}</span>}
     </div>
   )
 }
@@ -344,7 +367,7 @@ function GroupCard({ members }: { members: ProjectCardData[] }) {
       </div>
 
       {/* 期のある案件は、どの期かに関わらず、全期の担当者をまとめて出す */}
-      <Assignees pm={uniqueNames(members.flatMap(c => c.pmNames))} qa={uniqueNames(members.flatMap(c => c.qaNames))} />
+      <Assignees pm={uniqueNames(members.flatMap(c => c.pmNames))} qa={uniqueNames(members.flatMap(c => c.qaNames))} design={uniqueNames(members.flatMap(c => c.designNames))} />
 
       <div className="rounded-lg border border-slate-100 divide-y divide-slate-100">
         {members.map(c => {
