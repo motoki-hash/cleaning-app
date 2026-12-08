@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { fetchAll } from './fetchAll'
 import { addDays, diffDays, parseYmd, roughFirstWeekStart, roughWeekStart } from './schedule'
 import type { Project, ScheduleSet } from './types'
 
@@ -137,17 +138,17 @@ export function useMeetingData() {
   const reload = useCallback(async () => {
     const [p, u, r, sc, tk, br, colProbe, logProbe, baseProbe, nextProbe, mt, dc] = await Promise.all([
       supabase.from('pjb_projects').select('*').order('name'),
-      supabase.from('pjb_status_updates').select('*').order('created_at', { ascending: false }).limit(3000),
-      supabase.from('pjb_risks').select('*').order('created_at', { ascending: false }).limit(3000),
+      fetchAll(() => supabase.from('pjb_status_updates').select('*').order('created_at', { ascending: false })),
+      fetchAll(() => supabase.from('pjb_risks').select('*').order('created_at', { ascending: false })),
       supabase.from('pjb_schedules').select('*').eq('kind', 'rough'),
-      supabase.from('pjb_schedule_tasks').select('id, project_id, schedule_id, category').eq('kind', 'rough').limit(10000),
-      supabase.from('pjb_schedule_bars').select('task_id, schedule_id, start_week, length_weeks').eq('kind', 'rough').limit(20000),
+      fetchAll(() => supabase.from('pjb_schedule_tasks').select('id, project_id, schedule_id, category').eq('kind', 'rough')),
+      fetchAll(() => supabase.from('pjb_schedule_bars').select('id, task_id, schedule_id, start_week, length_weeks').eq('kind', 'rough')),
       supabase.from('pjb_risks').select('severity').limit(1),
       supabase.from('pjb_risk_logs').select('id').limit(1),
       supabase.from('pjb_projects').select('baseline_open_date').limit(1),
       supabase.from('pjb_status_updates').select('next_action').limit(1),
       supabase.from('pjb_meetings').select('id, held_on, started_at, closed_at, started_by, note').order('started_at', { ascending: false }).limit(80),
-      supabase.from('pjb_meeting_decisions').select('*').order('created_at', { ascending: false }).limit(1000),
+      fetchAll(() => supabase.from('pjb_meeting_decisions').select('*').order('created_at', { ascending: false })),
     ])
     const ready = !u.error && !r.error
     const projects = (p.data || []) as Project[]

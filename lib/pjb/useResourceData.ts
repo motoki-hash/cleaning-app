@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { fetchAll } from './fetchAll'
 import { DEFAULT_SETTINGS, type AssignmentRow, type ProjectRow, type ResourceSettings, type RoughBar, type StaffRow } from './resource'
 
 // リソース管理に必要なデータをまとめて読む。ページを切り替えても空の「読み込み中」を挟まないよう、前回の結果を覚えておく
@@ -23,11 +24,11 @@ export function useResourceData() {
     const [pRes, sRes, aRes, setRes, schRes, tRes, bRes] = await Promise.all([
       supabase.from('pjb_projects').select('*').order('created_at', { ascending: false }),
       supabase.from('pjb_staff').select('*').order('sort_order').order('created_at'),
-      supabase.from('pjb_assignments').select('*'),
+      fetchAll(() => supabase.from('pjb_assignments').select('*')),
       supabase.from('pjb_resource_settings').select('*').eq('id', 1).maybeSingle(),
       supabase.from('pjb_schedules').select('id, project_id, sort_order').eq('kind', 'rough'),
-      supabase.from('pjb_schedule_tasks').select('id, project_id, schedule_id, category').eq('kind', 'rough'),
-      supabase.from('pjb_schedule_bars').select('task_id, project_id, color, start_week, length_weeks').eq('kind', 'rough'),
+      fetchAll(() => supabase.from('pjb_schedule_tasks').select('id, project_id, schedule_id, category').eq('kind', 'rough')),
+      fetchAll(() => supabase.from('pjb_schedule_bars').select('id, task_id, project_id, color, start_week, length_weeks').eq('kind', 'rough')),
     ])
     const tablesReady = !sRes.error && !aRes.error
     const projects = (pRes.data || []) as ProjectRow[]

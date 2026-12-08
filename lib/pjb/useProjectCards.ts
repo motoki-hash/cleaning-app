@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { fetchAll } from './fetchAll'
 import { normalizeBusiness } from './constants'
 import { summarizeCategory, summarizeProject, buildAlerts } from './calc'
 import type { Project, BudgetCategory, Order, AdditionalWork, VeItem, SalesItem } from './types'
@@ -40,12 +41,12 @@ export function useProjectCards(enabled: boolean) {
 
     const ids = list.map(p => p.id)
     const [catRes, orderRes, workRes, veRes, salesRes, asgRes, staffRes] = await Promise.all([
-      supabase.from('pjb_budget_categories').select('*').in('project_id', ids),
-      supabase.from('pjb_orders').select('*').in('project_id', ids),
-      supabase.from('pjb_additional_works').select('*').in('project_id', ids),
-      supabase.from('pjb_ve_items').select('*').in('project_id', ids),
-      supabase.from('pjb_sales_items').select('*').in('project_id', ids),
-      supabase.from('pjb_assignments').select('project_id, staff_id, role').order('created_at'),
+      fetchAll(() => supabase.from('pjb_budget_categories').select('*').in('project_id', ids)),
+      fetchAll(() => supabase.from('pjb_orders').select('*').in('project_id', ids)),
+      fetchAll(() => supabase.from('pjb_additional_works').select('*').in('project_id', ids)),
+      fetchAll(() => supabase.from('pjb_ve_items').select('*').in('project_id', ids)),
+      fetchAll(() => supabase.from('pjb_sales_items').select('*').in('project_id', ids)),
+      fetchAll(() => supabase.from('pjb_assignments').select('id, project_id, staff_id, role').order('created_at')),
       supabase.from('pjb_staff').select('id, name'),
     ])
     // 担当者のテーブルがまだないとき（パッチ021の前）は、案件に直接入れた名前だけを使う
