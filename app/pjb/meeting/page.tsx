@@ -9,6 +9,7 @@ import { hasBudgetKpi } from '@/lib/pjb/calc'
 import { useProjectCards } from '@/lib/pjb/useProjectCards'
 import { toYmd, parseYmd, diffDays } from '@/lib/pjb/schedule'
 import { logActivity } from '@/lib/pjb/activity'
+import { recordOpenBaseline, loadBaselines, type Baseline } from '@/lib/pjb/baselines'
 import {
   PHASES, HEALTHS, phaseIndex, freshnessOf, ageLabel, openDateOf, daysUntil, fmtYmdJa, cycleStart,
   useMeetingData, MEETING_MODES, isClosedStatus, isPendingKind, riskKindLabel, riskIsMajor, riskIsOverdue, riskNeedsDecision, TARGET_MARGIN,
@@ -223,6 +224,8 @@ export default function MeetingPage() {
     setFixing(false)
     const failed = results.find(x => x.error)
     if (failed?.error) alert(`固定できなかった案件があります：${failed.error.message}`)
+    // 履歴（パッチ040）にも残す。テーブルがまだなければ、何もしない
+    await Promise.all(needBaseline.filter((_, i) => !results[i].error).map(r => recordOpenBaseline(r.p.id, toYmd(r.open!.date), '導入時のOPEN見込みで固定', '移行時点の基準計画')))
     reload()
   }
 
@@ -557,6 +560,9 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
   const [baseDate, setBaseDate] = useState(project.baseline_open_date ?? '')
   const [baseNote, setBaseNote] = useState(project.baseline_open_note ?? '')
   const [baseBusy, setBaseBusy] = useState(false)
+  const [hist, setHist] = useState<Baseline[]>([])
+  const [histTick, setHistTick] = useState(0)
+  useEffect(() => { loadBaselines(project.id, 'open').then(r => setHist(r.list)) }, [project.id, histTick])
 
   useEffect(() => { try { const a = localStorage.getItem('pjb-meeting-author'); if (a && !project.pm_name) setAuthor(a) } catch { /* 読めなくても動く */ } }, [project.pm_name])
 
@@ -588,7 +594,20 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
     setBaseBusy(false)
     if (e) { alert(`保存できませんでした：${e.message}`); return }
     await logActivity({ projectId: project.id, action: 'update', entityType: 'project', entityLabel: '当初OPEN日', before: project.baseline_open_date ?? '', after: date })
+    const h = await recordOpenBaseline(project.id, date || null, baseNote.trim(), !date ? '当初OPEN日を空にした' : project.baseline_open_date ? '当初OPEN日を見直し' : '当初OPEN日として固定')
+    if (!h.ok && !h.missing) alert(`当初OPEN日は保存しましたが、履歴に残せませんでした：${h.error}`)
     setBaseDate(date)
+    setHistTick(n => n + 1)
+    onChanged()
+  }
+
+  // 実際のOPEN日（パッチ040）。入れたら、いつ入れたかを操作ログに残す
+  const saveActualOpen = async (date: string) => {
+    setBaseBusy(true)
+    const { error: e } = await supabase.from('pjb_projects').update({ actual_open_date: date || null }).eq('id', project.id)
+    setBaseBusy(false)
+    if (e) { alert(`保存できませんでした：${e.message}`); return }
+    await logActivity({ projectId: project.id, action: 'update', entityType: 'project', entityLabel: '実際のOPEN日', before: project.actual_open_date ?? '', after: date })
     onChanged()
   }
 
@@ -653,6 +672,23 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
               {open && <button onClick={() => saveBaseline(toYmd(open.date))} disabled={baseBusy} className="px-3 py-1.5 rounded-lg border border-slate-300 text-[13px] text-slate-700 bg-white disabled:opacity-40">いまの見込みを、当初にする</button>}
               <span className="text-[11.5px] text-slate-400">{project.baseline_open_set_at ? `最後に固定・変更：${new Date(project.baseline_open_set_at).toLocaleDateString('ja-JP')}` : ''}</span>
             </div>
+            {hist.length > 0 && (
+              <details className="mt-2 text-[12px] text-slate-500">
+                <summary className="cursor-pointer select-none">当初OPEN日の履歴（{hist.length}件）</summary>
+                <ul className="mt-1 space-y-0.5">
+                  {hist.map(h => (
+                    <li key={h.id} className={h.superseded_at ? 'text-slate-400' : 'text-slate-700'}>
+                      {new Date(h.set_at).toLocaleDateString('ja-JP')}　{h.open_date ?? '（空）'}　{h.label}{h.note ? `　${h.note}` : ''}{h.superseded_at ? '' : '　（いま）'}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {'actual_open_date' in project && (
+              <label className="block mt-3 text-[12px] text-slate-500">実際のOPEN日（OPENしたら入れる）
+                <input type="date" defaultValue={project.actual_open_date ?? ''} onBlur={e => { if (e.target.value !== (project.actual_open_date ?? '')) saveActualOpen(e.target.value) }} className="mt-1 block w-48 px-2 py-2 rounded-lg border border-slate-300 bg-white text-[13px] text-slate-800" />
+              </label>
+            )}
           </section>
         )}
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import ScheduleActuals from './ScheduleActuals'
 import Shell from '../../components/Shell'
 import RoughPrintSheet from './RoughPrintSheet'
 import PreopenPrintSheet from './PreopenPrintSheet'
@@ -1155,6 +1156,9 @@ export default function SchedulePage() {
             else await copyToProject(v.targetId, v.name)
           }}
         />
+      )}
+      {kind === 'rough' && schedulesReady && activeSchedule && (
+        <ScheduleActuals project={project} schedule={activeSchedule} tasks={kindTasks} bars={kindBars} />
       )}
       {bandEdit && (
         <BandDialog

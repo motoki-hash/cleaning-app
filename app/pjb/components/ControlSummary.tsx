@@ -2,6 +2,7 @@
 
 import Link from 'next/link'
 import type { Project } from '@/lib/pjb/types'
+import { parseYmd } from '@/lib/pjb/schedule'
 import { useProjectControl } from '@/lib/pjb/useProjectControl'
 import { isClosedStatus, isPendingKind, riskIsMajor, riskIsOverdue, riskNeedsDecision, severityRank, fmtYmdJa, ageLabel, daysUntil } from '@/lib/pjb/meeting'
 import { SEV_CLS, kindCls, todayYmd } from '../meeting/shared'
@@ -47,6 +48,7 @@ export default function ControlSummary({ project }: { project: Project }) {
           <div className={lab}>OPEN</div>
           <div className="text-[13px] text-slate-700 tabular-nums">当初　{c.baseline ? fmtYmdJa(c.baseline) : unk}</div>
           <div className="text-[13px] text-slate-700 tabular-nums">最新　{c.open ? `${c.open.approx ? '約' : ''}${fmtYmdJa(c.open.date)}` : unk}</div>
+          {project.actual_open_date && <div className="text-[13px] text-slate-700 tabular-nums">実際　{fmtYmdJa(parseYmd(project.actual_open_date))}</div>}
           <div className="text-[12.5px] mt-0.5">
             {c.diff === null ? <span className="text-slate-400">差異　判定不可</span>
               : c.diff > 0 ? <span className="text-rose-600 font-medium">差異　+{c.diff}日（遅れ）</span>
