@@ -1,0 +1,25 @@
+import { periodLabelOf } from '@/lib/pjb/periods'
+import { isPendingKind } from '@/lib/pjb/meeting'
+import type { Project } from '@/lib/pjb/types'
+
+export const BIZ_COLOR: Record<string, string> = { 'illi Stays & Hotels': '#008CE3', 'Kyo Residence': '#796EFF', 'Setup Office': '#059669' }
+export const nameOf = (p: Project) => `${p.name}${periodLabelOf(p) ? ` ${periodLabelOf(p)}` : ''}`
+export const md = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}` }
+export const todayYmd = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+export const daysSince = (iso: string | null | undefined, now: Date = new Date()) => {
+  if (!iso) return null
+  const d = new Date(iso)
+  return Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86400000)
+}
+
+// 色は「状態の識別」だけに使う。重要度：S＝赤の塗り／A＝赤／B＝橙／C＝灰／未評価＝点線
+export const SEV_CLS: Record<string, string> = {
+  S: 'bg-rose-600 text-white border-rose-600',
+  A: 'bg-rose-50 text-rose-700 border-rose-300',
+  B: 'bg-amber-50 text-amber-800 border-amber-300',
+  C: 'bg-slate-50 text-slate-600 border-slate-300',
+  '': 'bg-white text-slate-400 border-dashed border-slate-300',
+}
+export const kindCls = (k: string) => isPendingKind(k)
+  ? 'bg-violet-50 text-violet-700 border-violet-200'
+  : k === '発生済み' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-orange-50 text-orange-800 border-orange-200'

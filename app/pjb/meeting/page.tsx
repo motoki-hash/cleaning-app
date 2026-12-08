@@ -6,10 +6,13 @@ import TopShell from '../components/TopShell'
 import { periodLabelOf } from '@/lib/pjb/periods'
 import { normalizeBusiness, BUSINESSES, UNCLASSIFIED } from '@/lib/pjb/constants'
 import {
-  PHASES, HEALTHS, RISK_KINDS, RISK_STATUSES, phaseIndex, freshnessOf, ageLabel, openDateOf, daysUntil, fmtYmdJa, cycleStart,
-  useMeetingData, MEETING_MODES, type Freshness, type Risk, type StatusUpdate,
+  PHASES, HEALTHS, phaseIndex, freshnessOf, ageLabel, openDateOf, daysUntil, fmtYmdJa, cycleStart,
+  useMeetingData, MEETING_MODES, isClosedStatus, isPendingKind, riskKindLabel, type Freshness, type Risk, type StatusUpdate,
 } from '@/lib/pjb/meeting'
 import type { Project } from '@/lib/pjb/types'
+import RiskView from './RiskView'
+import RiskDrawer from './RiskDrawer'
+import { BIZ_COLOR, nameOf, md, SEV_CLS, kindCls, todayYmd } from './shared'
 
 const STATUS_CHIPS = ['進行中', '未着手', '保留', '完了'] as const
 const HEALTH_CLS: Record<string, string> = {
@@ -24,9 +27,8 @@ const FRESH_CLS: Record<Freshness | 'na', string> = {
   due: 'bg-rose-50 text-rose-700 border-rose-200',
   none: 'bg-rose-50 text-rose-700 border-rose-200',
 }
-const BIZ_COLOR: Record<string, string> = { 'illi Stays & Hotels': '#008CE3', 'Kyo Residence': '#796EFF', 'Setup Office': '#059669' }
-const nameOf = (p: Project) => `${p.name}${periodLabelOf(p) ? ` ${periodLabelOf(p)}` : ''}`
-const md = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}` }
+type View = 'progress' | 'risk' | 'schedule' | 'meeting'
+const VIEWS: Array<[View, string]> = [['progress', '全体進捗'], ['risk', 'リスク管理'], ['schedule', '工程管理'], ['meeting', '会議モード']]
 
 type Row = { p: Project; last: StatusUpdate | null; fresh: Freshness | 'na'; open: ReturnType<typeof openDateOf>; level: 0 | 1 | 2 | 3; rc: number; pc: number; empty: boolean }
 const SORTS = [['open', 'OPENが近い順'], ['risk', 'リスクが高い順'], ['stale', '更新が古い順']] as const
@@ -36,7 +38,10 @@ const LEVEL_BAR = ['border-l-transparent', 'border-l-violet-300', 'border-l-ambe
 const PHASE_SHORT = ['設計', '契約', '工事', '検査', 'OPEN']
 
 export default function MeetingPage() {
-  const { ready, projects, updates, risks, autoBy, loading, reload } = useMeetingData()
+  const { ready, riskCols, projects, updates, risks, autoBy, loading, reload } = useMeetingData()
+  const [view, setView] = useState<View>('progress')
+  const [openRiskId, setOpenRiskId] = useState<string | null>(null)
+  const [newRisk, setNewRisk] = useState<{ projectId?: string } | null>(null)
   const [statuses, setStatuses] = useState<string[]>(['進行中'])
   const [business, setBusiness] = useState('all')
   const [pm, setPm] = useState('all')
@@ -47,6 +52,13 @@ export default function MeetingPage() {
   const [openId, setOpenId] = useState<string | null>(null)
   const now = new Date()
 
+  // ビューはURL（?view=risk）に残す。ページを開き直しても、同じビューで始まる
+  useEffect(() => { const v = new URLSearchParams(window.location.search).get('view'); if (v === 'risk' || v === 'schedule' || v === 'meeting' || v === 'progress') setView(v) }, [])
+  const chooseView = (v: View) => {
+    setView(v); setOpenId(null); setOpenRiskId(null); setNewRisk(null)
+    const u = new URL(window.location.href); if (v === 'progress') u.searchParams.delete('view'); else u.searchParams.set('view', v)
+    window.history.replaceState(null, '', u.toString())
+  }
   useEffect(() => { try { const s = window.localStorage.getItem('pjb-meeting-sort'); if (s === 'open' || s === 'risk' || s === 'stale') setSortBy(s) } catch { /* 読めなくても動く */ } }, [])
   const chooseSort = (s: SortKey) => { setSortBy(s); try { window.localStorage.setItem('pjb-meeting-sort', s) } catch { /* 保存できなくても動く */ } }
 
@@ -55,21 +67,23 @@ export default function MeetingPage() {
     for (const u of updates) if (!m.has(u.project_id)) m.set(u.project_id, u)   // updatesは新しい順
     return m
   }, [updates])
-  const openRisks = useMemo(() => risks.filter(r => r.status !== '解決'), [risks])
+  const openRisks = useMemo(() => risks.filter(r => !isClosedStatus(r.status)), [risks])
   // 案件ごとの、開いているリスク（リスク→ペンディング、期限の早い順）
   const risksBy = useMemo(() => {
     const m = new Map<string, Risk[]>()
     for (const r of openRisks) m.set(r.project_id, [...(m.get(r.project_id) ?? []), r])
-    for (const list of Array.from(m.values())) list.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'リスク' ? -1 : 1) || (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
+    const rank = (r: Risk) => (r.severity ? 'SABC'.indexOf(r.severity) : 4) * 2 + (isPendingKind(r.kind) ? 1 : 0)
+    for (const list of Array.from(m.values())) list.sort((a, b) => rank(a) - rank(b) || (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
     return m
   }, [openRisks])
   const riskInfo = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10)
-    const m = new Map<string, { risk: number; pending: number; overdue: boolean }>()
+    const m = new Map<string, { risk: number; pending: number; overdue: boolean; major: boolean }>()
     for (const r of openRisks) {
-      const x = m.get(r.project_id) ?? { risk: 0, pending: 0, overdue: false }
-      if (r.kind === 'リスク') x.risk++; else x.pending++
+      const x = m.get(r.project_id) ?? { risk: 0, pending: 0, overdue: false, major: false }
+      if (isPendingKind(r.kind)) x.pending++; else x.risk++
       if (r.due_date && r.due_date < today) x.overdue = true
+      if (r.severity === 'S' || r.severity === 'A') x.major = true
       m.set(r.project_id, x)
     }
     return m
@@ -77,7 +91,7 @@ export default function MeetingPage() {
   const levelOf = (p: Project): 0 | 1 | 2 | 3 => {
     const h = p.status === '完了' ? '' : lastBy.get(p.id)?.health   // 完了した案件は、古い「遅れ」は見ない
     const info = riskInfo.get(p.id)
-    if (h === '遅れ' || info?.overdue) return 3
+    if (h === '遅れ' || info?.overdue || info?.major) return 3
     if (h === '注意' || (info?.risk ?? 0) > 0) return 2
     return (info?.pending ?? 0) > 0 ? 1 : 0
   }
@@ -149,23 +163,30 @@ export default function MeetingPage() {
   const lateN = target.filter(p => p.status !== '完了' && lastBy.get(p.id)?.health === '遅れ').length
   const warnN = target.filter(p => p.status !== '完了' && lastBy.get(p.id)?.health === '注意').length
   const targetRisks = openRisks.filter(r => target.some(p => p.id === r.project_id))
-  const riskN = targetRisks.filter(r => r.kind === 'リスク').length
+  const riskN = targetRisks.filter(r => !isPendingKind(r.kind)).length
   const pendN = targetRisks.length - riskN
   const openProject = openId ? projects.find(p => p.id === openId) ?? null : null
+  const openRisk = openRiskId ? risks.find(r => r.id === openRiskId) ?? null : null
+  // 上のバー（事業・担当）で絞った案件。リスク管理ビューが使う
+  const scopedProjects = useMemo(() => projects.filter(p =>
+    (business === 'all' || normalizeBusiness(p.business) === business)
+    && (pm === 'all' || (pm === '__none' ? !p.pm_name : p.pm_name === pm))), [projects, business, pm])
 
   // 詳細パネルの外側を押したら閉じる
+  const drawerOpen = !!openId || !!openRiskId || !!newRisk
+  const closeDrawers = () => { setOpenId(null); setOpenRiskId(null); setNewRisk(null) }
   useEffect(() => {
-    if (!openId) return
+    if (!drawerOpen) return
     let downInside = false
     const inPanel = (t: EventTarget | null) => t instanceof Element && !!t.closest('[data-meeting-panel]')
     const onDown = (e: MouseEvent) => { downInside = inPanel(e.target) }
-    const onClick = (e: MouseEvent) => { if (!downInside && !inPanel(e.target)) setOpenId(null) }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpenId(null) }
+    const onClick = (e: MouseEvent) => { if (!downInside && !inPanel(e.target)) closeDrawers() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeDrawers() }
     window.addEventListener('mousedown', onDown, true)
     window.addEventListener('click', onClick, true)
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('mousedown', onDown, true); window.removeEventListener('click', onClick, true); window.removeEventListener('keydown', onKey) }
-  }, [openId])
+  }, [drawerOpen])
 
   const renderRow = ({ p, last, fresh, open, level, rc, pc }: Row, inGroup: boolean) => {
     const auto = autoBy.get(p.id)
@@ -223,10 +244,11 @@ export default function MeetingPage() {
             <td colSpan={4} className={`border-l-4 ${LEVEL_BAR[level]} pb-2.5 pr-3 ${inGroup ? 'pl-7' : 'pl-3'}`}>
               <div className="grid gap-1 rounded-md bg-rose-50/50 px-3 py-2">
                 {myRisks.map(r => {
-                  const late = !!r.due_date && r.due_date < new Date().toISOString().slice(0, 10)
+                  const late = !!r.due_date && r.due_date < todayYmd()
                   return (
-                    <div key={r.id} className="flex items-start gap-2 text-[12.5px] leading-snug">
-                      <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] ${r.kind === 'リスク' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-violet-50 text-violet-700 border-violet-200'}`}>{r.kind}</span>
+                    <div key={r.id} onClick={e => { e.stopPropagation(); setOpenId(null); setOpenRiskId(r.id) }} className="flex items-start gap-2 text-[12.5px] leading-snug hover:bg-rose-100/60 rounded cursor-pointer" title="押すと、このリスクの詳細を開きます">
+                      {r.severity && <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] font-semibold ${SEV_CLS[r.severity] ?? ''}`}>{r.severity}</span>}
+                      <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] ${kindCls(r.kind)}`}>{isPendingKind(r.kind) ? 'ペンディング' : riskKindLabel(r.kind)}</span>
                       <span className="text-slate-800 whitespace-pre-wrap">{r.title}</span>
                       <span className={`shrink-0 ${late ? 'text-rose-600 font-medium' : 'text-slate-400'}`}>{r.status !== '対応中' ? `${r.status}　` : ''}{r.owner ? `担当 ${r.owner}　` : ''}{r.due_date ? `期限 ${r.due_date.slice(5).replace('-', '/')}${late ? '（超過）' : ''}` : ''}</span>
                     </div>
@@ -256,6 +278,38 @@ export default function MeetingPage() {
           </div>
         )}
 
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-2 mb-3 border-b border-slate-200">
+          {VIEWS.map(([v, label]) => {
+            const n = v === 'risk' ? openRisks.length : 0
+            return (
+              <button key={v} onClick={() => chooseView(v)} className={`px-4 py-2 text-[14px] -mb-px border-b-2 ${view === v ? 'border-slate-900 text-slate-900 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+                {label}{n > 0 && <span className={`ml-1.5 text-[12px] tabular-nums ${view === v ? 'text-rose-600' : 'text-slate-400'}`}>{n}</span>}
+              </button>
+            )
+          })}
+          <div className="ml-auto flex flex-wrap items-center gap-2 pb-1.5">
+            <select value={business} onChange={e => setBusiness(e.target.value)} className={`px-3 py-1.5 rounded-lg border text-[13px] ${business !== 'all' ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-300 bg-white'}`}>
+              <option value="all">事業：すべて</option>
+              {businesses.map(b => <option key={b} value={b}>{b}</option>)}
+            </select>
+            <select value={pm} onChange={e => setPm(e.target.value)} className={`px-3 py-1.5 rounded-lg border text-[13px] ${pm !== 'all' ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-300 bg-white'}`}>
+              <option value="all">担当：すべて</option>
+              {pms.map(b => <option key={b} value={b}>{b}</option>)}
+              <option value="__none">担当が未設定</option>
+            </select>
+          </div>
+        </div>
+
+        {view === 'risk' && (
+          <RiskView projects={scopedProjects} risks={risks} cols={riskCols} onOpenRisk={id => { setOpenId(null); setNewRisk(null); setOpenRiskId(id) }} onNew={() => { setOpenId(null); setOpenRiskId(null); setNewRisk({}) }} />
+        )}
+        {(view === 'schedule' || view === 'meeting') && (
+          <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-[14px] text-slate-500">
+            {view === 'schedule' ? '工程管理（当初・最新・実績のガント、データ不整合）' : '会議モード（重大リスク・期限超過・前回からの悪化・決定事項の記録）'}は、準備中です。
+          </div>
+        )}
+
+        {view === 'progress' && (<>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
           <Tile label="対象の案件" value={`${target.length}件`} />
           <Tile label="今週の更新" value={`${freshN} / ${needUpdate.length}`} tone={freshN === needUpdate.length ? 'ok' : 'warn'} />
@@ -267,15 +321,6 @@ export default function MeetingPage() {
           {STATUS_CHIPS.map(s => (
             <button key={s} className={chip(statuses.includes(s))} onClick={() => setStatuses(statuses.includes(s) ? statuses.filter(x => x !== s) : [...statuses, s])}>{s}</button>
           ))}
-          <select value={business} onChange={e => setBusiness(e.target.value)} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[13px]">
-            <option value="all">事業：すべて</option>
-            {businesses.map(b => <option key={b} value={b}>{b}</option>)}
-          </select>
-          <select value={pm} onChange={e => setPm(e.target.value)} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[13px]">
-            <option value="all">担当：すべて</option>
-            {pms.map(b => <option key={b} value={b}>{b}</option>)}
-            <option value="__none">担当が未設定</option>
-          </select>
           <span className="w-px h-6 bg-slate-200 mx-1" />
           <select value={sortBy} onChange={e => chooseSort(e.target.value as SortKey)} className={`px-3 py-1.5 rounded-lg border text-[13px] ${sortBy !== 'open' ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-300 bg-white'}`} title="リスク順・更新順にすると、事業をまたいで1本に並びます">
             {SORTS.map(([v, label]) => <option key={v} value={v}>並び順：{label}</option>)}
@@ -345,6 +390,7 @@ export default function MeetingPage() {
         <p className="text-[12px] text-slate-400 mt-2 leading-relaxed">
           行を押すと、更新の入力・リスクの登録ができます。左端の色：赤＝状態が「遅れ」または期限超過のリスクあり／橙＝「注意」またはリスクあり／紫＝ペンディングのみ。「今週更新済」は、今週（{md(cycleStart(now).toISOString())} 18時から）に更新があること。フェーズは、確定した概算スケジュールの、今日の週の工程から自動で決まります（スケジュールがない案件は、更新で選んだ値）。OPEN予定は、入居前スケジュールの基準OPEN日、なければ概算スケジュールのOPEN週の初日（約）です。
         </p>
+        </>)}
       </div>
 
       {openProject && (
@@ -357,7 +403,15 @@ export default function MeetingPage() {
           autoPhase={autoBy.get(openProject.id)?.phase ?? null}
           onChanged={reload}
           onClose={() => setOpenId(null)}
+          onOpenRisk={id => { setOpenId(null); setOpenRiskId(id) }}
+          onNewRisk={() => { setOpenId(null); setNewRisk({ projectId: openProject.id }) }}
         />
+      )}
+      {openRisk && (
+        <RiskDrawer key={openRisk.id} risk={openRisk} projects={projects} full={riskCols} onChanged={reload} onCreated={() => {}} onClose={closeDrawers} />
+      )}
+      {newRisk && (
+        <RiskDrawer key="new" risk={null} projects={projects} defaultProjectId={newRisk.projectId} full={riskCols} onChanged={reload} onCreated={id => { setNewRisk(null); setOpenRiskId(id) }} onClose={closeDrawers} />
       )}
     </TopShell>
   )
@@ -377,8 +431,9 @@ function Tile({ label, value, sub, tone, active, onClick }: { label: string; val
 }
 
 // ---- 案件の詳細パネル（更新の入力・リスク／ペンディング・履歴）----
-function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose }: {
+function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose, onOpenRisk, onNewRisk }: {
   project: Project; updates: StatusUpdate[]; risks: Risk[]; ready: boolean; autoPhase: string | null; onChanged: () => void; onClose: () => void
+  onOpenRisk: (id: string) => void; onNewRisk: () => void
 }) {
   const last = updates[0]
   const [phase, setPhase] = useState(autoPhase ?? last?.phase ?? '')
@@ -410,8 +465,18 @@ function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose }
     onChanged()
   }
 
-  const openList = risks.filter(r => r.status !== '解決')
-  const doneList = risks.filter(r => r.status === '解決')
+  const openList = risks.filter(r => !isClosedStatus(r.status))
+  const doneList = risks.filter(r => isClosedStatus(r.status))
+  const riskLine = (r: Risk) => (
+    <button key={r.id} onClick={() => onOpenRisk(r.id)} className="w-full text-left rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2">
+      <div className="flex items-start gap-2">
+        {r.severity && <span className={`shrink-0 mt-0.5 px-1.5 py-0.5 rounded border text-[11px] font-semibold ${SEV_CLS[r.severity] ?? ''}`}>{r.severity}</span>}
+        <span className={`shrink-0 mt-0.5 px-1.5 py-0.5 rounded border text-[11px] ${kindCls(r.kind)}`}>{isPendingKind(r.kind) ? 'ペンディング' : riskKindLabel(r.kind)}</span>
+        <span className="flex-1 text-[13px] text-slate-900 leading-snug whitespace-pre-wrap">{r.title}</span>
+      </div>
+      <div className="text-[12px] text-slate-400 mt-1">{r.status}{r.owner ? `　担当 ${r.owner}` : ''}{r.due_date ? `　期限 ${r.due_date.slice(5).replace('-', '/')}` : ''}</div>
+    </button>
+  )
 
   return (
     <div data-meeting-panel className="print:hidden fixed top-0 right-0 bottom-0 z-50 w-full sm:w-[480px] bg-white border-l border-slate-200 shadow-2xl overflow-y-auto">
@@ -466,16 +531,18 @@ function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose }
         </section>
 
         <section>
-          <div className="text-[13px] font-medium text-slate-800 mb-2">リスク・ペンディング（{openList.length}件）</div>
+          <div className="flex items-center mb-2">
+            <div className="text-[13px] font-medium text-slate-800">リスク・ペンディング（{openList.length}件）</div>
+            <button onClick={onNewRisk} className="ml-auto px-3 py-1.5 rounded-lg bg-blue-600 text-white text-[12.5px]">追加する</button>
+          </div>
           <div className="space-y-2">
             {openList.length === 0 && <div className="text-[12.5px] text-slate-400">開いているものはありません</div>}
-            {openList.map(r => <RiskRow key={r.id} risk={r} onChanged={onChanged} />)}
+            {openList.map(riskLine)}
           </div>
-          <AddRisk projectId={project.id} defaultOwner={project.pm_name || ''} ready={ready} onAdded={onChanged} />
           {doneList.length > 0 && (
             <div className="mt-3">
               <button onClick={() => setShowDone(!showDone)} className="text-[12.5px] text-slate-500 underline">{showDone ? '解決済みを隠す' : `解決済みを表示（${doneList.length}件）`}</button>
-              {showDone && <div className="space-y-2 mt-2">{doneList.map(r => <RiskRow key={r.id} risk={r} onChanged={onChanged} />)}</div>}
+              {showDone && <div className="space-y-2 mt-2 opacity-70">{doneList.map(riskLine)}</div>}
             </div>
           )}
         </section>
@@ -497,71 +564,6 @@ function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose }
             ))}
           </div>
         </section>
-      </div>
-    </div>
-  )
-}
-
-function RiskRow({ risk: r, onChanged }: { risk: Risk; onChanged: () => void }) {
-  const [owner, setOwner] = useState(r.owner)
-  const [due, setDue] = useState(r.due_date ?? '')
-  const overdue = r.status !== '解決' && r.due_date && r.due_date < new Date().toISOString().slice(0, 10)
-  const patch = async (p: Partial<Risk>) => {
-    const next = { ...p, ...(p.status ? { resolved_at: p.status === '解決' ? new Date().toISOString() : null } : {}) }
-    const { error } = await supabase.from('pjb_risks').update(next).eq('id', r.id)
-    if (error) alert(`保存できませんでした：${error.message}`)
-    onChanged()
-  }
-  const remove = async () => {
-    if (!window.confirm(`「${r.title}」を削除します。よろしいですか？`)) return
-    const { error } = await supabase.from('pjb_risks').delete().eq('id', r.id)
-    if (error) alert(`削除できませんでした：${error.message}`)
-    onChanged()
-  }
-  return (
-    <div className={`rounded-lg border px-3 py-2 ${r.status === '解決' ? 'border-slate-200 bg-slate-50 text-slate-400' : 'border-slate-200 bg-white'}`}>
-      <div className="flex items-start gap-2">
-        <span className={`mt-0.5 text-[11px] px-1.5 py-0.5 rounded border ${r.kind === 'リスク' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-violet-50 text-violet-700 border-violet-200'}`}>{r.kind}</span>
-        <div className="flex-1 text-[13px] text-slate-900 leading-snug whitespace-pre-wrap">{r.title}</div>
-        <select value={r.status} onChange={e => patch({ status: e.target.value })} className="text-[12px] px-1.5 py-1 rounded border border-slate-300 bg-white text-slate-700">
-          {RISK_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[12px] text-slate-500">
-        <label className="flex items-center gap-1">担当<input value={owner} onChange={e => setOwner(e.target.value)} onBlur={() => owner !== r.owner && patch({ owner })} className="w-24 px-1.5 py-1 rounded border border-slate-300 text-[12px] text-slate-800" /></label>
-        <label className="flex items-center gap-1">期限<input type="date" value={due} onChange={e => setDue(e.target.value)} onBlur={() => due !== (r.due_date ?? '') && patch({ due_date: due || null })} className={`px-1.5 py-1 rounded border text-[12px] ${overdue ? 'border-rose-300 text-rose-700' : 'border-slate-300 text-slate-800'}`} /></label>
-        {overdue && <span className="text-rose-600">期限を過ぎています</span>}
-        <button onClick={remove} className="ml-auto text-slate-400 hover:text-rose-600">削除</button>
-      </div>
-    </div>
-  )
-}
-
-function AddRisk({ projectId, defaultOwner, ready, onAdded }: { projectId: string; defaultOwner: string; ready: boolean; onAdded: () => void }) {
-  const [kind, setKind] = useState<string>('リスク')
-  const [title, setTitle] = useState('')
-  const [owner, setOwner] = useState(defaultOwner)
-  const [due, setDue] = useState('')
-  const [busy, setBusy] = useState(false)
-  const add = async () => {
-    if (!title.trim()) return
-    setBusy(true)
-    const { error } = await supabase.from('pjb_risks').insert({ project_id: projectId, kind, title: title.trim(), owner: owner.trim(), due_date: due || null })
-    setBusy(false)
-    if (error) { alert(`追加できませんでした：${error.message}`); return }
-    setTitle(''); setDue('')
-    onAdded()
-  }
-  return (
-    <div className="mt-3 rounded-lg border border-dashed border-slate-300 px-3 py-2.5">
-      <div className="flex gap-1.5 mb-2">
-        {RISK_KINDS.map(k => <button key={k} onClick={() => setKind(k)} className={`px-3 py-1 rounded-lg border text-[12.5px] ${kind === k ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-300'}`}>{k}</button>)}
-      </div>
-      <textarea value={title} onChange={e => setTitle(e.target.value)} rows={2} placeholder="内容（例：外壁の色の是正。12月中に施工）" className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-[13px]" />
-      <div className="flex flex-wrap items-center gap-2 mt-2 text-[12px] text-slate-500">
-        <label className="flex items-center gap-1">担当<input value={owner} onChange={e => setOwner(e.target.value)} className="w-24 px-1.5 py-1 rounded border border-slate-300 text-[12px] text-slate-800" /></label>
-        <label className="flex items-center gap-1">期限<input type="date" value={due} onChange={e => setDue(e.target.value)} className="px-1.5 py-1 rounded border border-slate-300 text-[12px] text-slate-800" /></label>
-        <button onClick={add} disabled={busy || !ready || !title.trim()} className="ml-auto px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-[13px] disabled:opacity-40">{busy ? '追加中…' : '追加する'}</button>
       </div>
     </div>
   )
