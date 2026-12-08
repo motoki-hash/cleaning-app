@@ -20,15 +20,19 @@ export const SEVERITY_NOTE: Record<string, string> = {
   C: '軽微。見守り',
 }
 export const RISK_CATEGORIES = ['設計', '施工', '行政・法規', '予算・契約', '調達・納期', '運営・OPEN準備', 'その他'] as const
+export const TARGET_MARGIN = 0.05   // BNS利益率の目標（5%）
 export const STALE_DAYS = 14   // これ以上、進展がないと「長期間進展なし」
 export const isClosedStatus = (s: string) => s === '解決' || s === 'クローズ'
+export const riskIsMajor = (r: Risk) => !isClosedStatus(r.status) && (r.severity === 'S' || r.severity === 'A')
+export const riskIsOverdue = (r: Risk, today: string) => !isClosedStatus(r.status) && !!r.due_date && r.due_date < today
+export const riskNeedsDecision = (r: Risk) => !isClosedStatus(r.status) && (!!r.decision_needed?.trim() || r.status === '判断待ち')
 export const isPendingKind = (k: string) => k === 'ペンディング'
 export const riskKindLabel = (k: string) => (k === 'リスク' ? 'リスク（区分未選択）' : k)
 export const severityRank = (s: string) => { const i = (SEVERITIES as readonly string[]).indexOf(s); return i < 0 ? 4 : i }   // S=0 … 未評価=4
 export type Phase = typeof PHASES[number]
 export type Health = typeof HEALTHS[number]
 
-export type StatusUpdate = { id: string; project_id: string; phase: string; health: string; body: string; author: string; created_at: string }
+export type StatusUpdate = { id: string; project_id: string; phase: string; health: string; body: string; author: string; created_at: string; next_action?: string }
 export type Risk = {
   id: string; project_id: string; kind: string; title: string; detail: string; owner: string; due_date: string | null; status: string; created_at: string; resolved_at: string | null
   // パッチ037で増えた項目（実行前は、ありません）
@@ -114,6 +118,7 @@ export { addDays }
 export type MeetingData = {
   ready: boolean            // false＝パッチ034がまだ
   riskCols: boolean         // false＝パッチ037がまだ（リスクの新しい項目・対応履歴）
+  phase2: boolean           // false＝パッチ038がまだ（当初OPEN日・ネクストアクション）
   projects: Project[]
   updates: StatusUpdate[]   // 新しい順
   risks: Risk[]
@@ -121,11 +126,11 @@ export type MeetingData = {
 }
 
 export function useMeetingData() {
-  const [data, setData] = useState<MeetingData>({ ready: true, riskCols: false, projects: [], updates: [], risks: [], autoBy: new Map() })
+  const [data, setData] = useState<MeetingData>({ ready: true, riskCols: false, phase2: false, projects: [], updates: [], risks: [], autoBy: new Map() })
   const [loading, setLoading] = useState(true)
 
   const reload = useCallback(async () => {
-    const [p, u, r, sc, tk, br, colProbe, logProbe] = await Promise.all([
+    const [p, u, r, sc, tk, br, colProbe, logProbe, baseProbe, nextProbe] = await Promise.all([
       supabase.from('pjb_projects').select('*').order('name'),
       supabase.from('pjb_status_updates').select('*').order('created_at', { ascending: false }).limit(3000),
       supabase.from('pjb_risks').select('*').order('created_at', { ascending: false }).limit(3000),
@@ -134,6 +139,8 @@ export function useMeetingData() {
       supabase.from('pjb_schedule_bars').select('task_id, schedule_id, start_week, length_weeks').eq('kind', 'rough').limit(20000),
       supabase.from('pjb_risks').select('severity').limit(1),
       supabase.from('pjb_risk_logs').select('id').limit(1),
+      supabase.from('pjb_projects').select('baseline_open_date').limit(1),
+      supabase.from('pjb_status_updates').select('next_action').limit(1),
     ])
     const ready = !u.error && !r.error
     const projects = (p.data || []) as Project[]
@@ -155,6 +162,7 @@ export function useMeetingData() {
     setData({
       ready, projects, autoBy,
       riskCols: ready && !colProbe.error && !logProbe.error,
+      phase2: ready && !baseProbe.error && !nextProbe.error,
       updates: ready ? (u.data || []) as StatusUpdate[] : [],
       risks: ready ? (r.data || []) as Risk[] : [],
     })

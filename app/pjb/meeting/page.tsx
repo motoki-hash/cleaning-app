@@ -5,9 +5,14 @@ import { supabase } from '@/lib/supabase'
 import TopShell from '../components/TopShell'
 import { periodLabelOf } from '@/lib/pjb/periods'
 import { normalizeBusiness, BUSINESSES, UNCLASSIFIED } from '@/lib/pjb/constants'
+import { hasBudgetKpi } from '@/lib/pjb/calc'
+import { useProjectCards } from '@/lib/pjb/useProjectCards'
+import { toYmd, parseYmd, diffDays } from '@/lib/pjb/schedule'
+import { logActivity } from '@/lib/pjb/activity'
 import {
   PHASES, HEALTHS, phaseIndex, freshnessOf, ageLabel, openDateOf, daysUntil, fmtYmdJa, cycleStart,
-  useMeetingData, MEETING_MODES, isClosedStatus, isPendingKind, riskKindLabel, type Freshness, type Risk, type StatusUpdate,
+  useMeetingData, MEETING_MODES, isClosedStatus, isPendingKind, riskKindLabel, riskIsMajor, riskIsOverdue, riskNeedsDecision, TARGET_MARGIN,
+  type Freshness, type Risk, type StatusUpdate,
 } from '@/lib/pjb/meeting'
 import type { Project } from '@/lib/pjb/types'
 import RiskView from './RiskView'
@@ -30,15 +35,27 @@ const FRESH_CLS: Record<Freshness | 'na', string> = {
 type View = 'progress' | 'risk' | 'schedule' | 'meeting'
 const VIEWS: Array<[View, string]> = [['progress', '全体進捗'], ['risk', 'リスク管理'], ['schedule', '工程管理'], ['meeting', '会議モード']]
 
-type Row = { p: Project; last: StatusUpdate | null; fresh: Freshness | 'na'; open: ReturnType<typeof openDateOf>; level: 0 | 1 | 2 | 3; rc: number; pc: number; empty: boolean }
-const SORTS = [['open', 'OPENが近い順'], ['risk', 'リスクが高い順'], ['stale', '更新が古い順']] as const
+// 予算の差：総予算との差（実行費用 − PJ総予算。プラス＝上振れ）と、BNS利益率（目標5%）。予実管理の画面と同じ計算
+type Budget = { gap: number | null; gapRate: number | null; margin: number | null }
+type Row = {
+  p: Project; last: StatusUpdate | null; fresh: Freshness | 'na'; open: ReturnType<typeof openDateOf>; level: 0 | 1 | 2 | 3
+  rc: number; pc: number; empty: boolean
+  baseline: Date | null; diff: number | null   // 当初OPEN日／最新の見込みとの差（日。プラス＝遅れ）
+  budget: Budget; budgetBad: boolean
+  top: Risk | null; moreRisks: number; nextAction: string
+  affectsOpen: boolean; overdue: boolean; major: boolean; decision: boolean
+}
+const SORTS = [['open', 'OPENが近い順'], ['risk', 'リスクが高い順'], ['delay', 'OPENの遅れが大きい順'], ['stale', '更新が古い順']] as const
 type SortKey = typeof SORTS[number][0]
-// 左端の色：赤＝遅れ・期限超過／橙＝注意・リスクあり／紫＝ペンディングのみ
+type Quick = '' | 'delay' | 'delayrisk' | 'major' | 'overdue' | 'decision' | 'budget'
+// 左端の色：赤＝遅れ・期限超過・重大リスク／橙＝注意・リスクあり／紫＝ペンディングのみ
 const LEVEL_BAR = ['border-l-transparent', 'border-l-violet-300', 'border-l-amber-400', 'border-l-rose-500']
 const PHASE_SHORT = ['設計', '契約', '工事', '検査', 'OPEN']
+const signedK = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(Math.round(n / 1000)).toLocaleString('ja-JP')}千円`
 
 export default function MeetingPage() {
-  const { ready, riskCols, projects, updates, risks, autoBy, loading, reload } = useMeetingData()
+  const { ready, riskCols, phase2, projects, updates, risks, autoBy, loading, reload } = useMeetingData()
+  const { cards } = useProjectCards(true)
   const [view, setView] = useState<View>('progress')
   const [openRiskId, setOpenRiskId] = useState<string | null>(null)
   const [newRisk, setNewRisk] = useState<{ projectId?: string } | null>(null)
@@ -46,10 +63,12 @@ export default function MeetingPage() {
   const [business, setBusiness] = useState('all')
   const [pm, setPm] = useState('all')
   const [onlyStale, setOnlyStale] = useState(false)
-  const [onlyRisk, setOnlyRisk] = useState(false)
+  const [quick, setQuick] = useState<Quick>('')
   const [showEmpty, setShowEmpty] = useState(false)   // 記載のない案件（更新・リスク・フェーズ・OPEN予定が、どれもない）
+  const [expandRisks, setExpandRisks] = useState(false)   // 画面共有のとき、リスクを全件、行の下に開く
   const [sortBy, setSortBy] = useState<SortKey>('open')
   const [openId, setOpenId] = useState<string | null>(null)
+  const [fixing, setFixing] = useState(false)
   const now = new Date()
 
   // ビューはURL（?view=risk）に残す。ページを開き直しても、同じビューで始まる
@@ -59,7 +78,7 @@ export default function MeetingPage() {
     const u = new URL(window.location.href); if (v === 'progress') u.searchParams.delete('view'); else u.searchParams.set('view', v)
     window.history.replaceState(null, '', u.toString())
   }
-  useEffect(() => { try { const s = window.localStorage.getItem('pjb-meeting-sort'); if (s === 'open' || s === 'risk' || s === 'stale') setSortBy(s) } catch { /* 読めなくても動く */ } }, [])
+  useEffect(() => { try { const s = window.localStorage.getItem('pjb-meeting-sort'); if (s === 'open' || s === 'risk' || s === 'stale' || s === 'delay') setSortBy(s) } catch { /* 読めなくても動く */ } }, [])
   const chooseSort = (s: SortKey) => { setSortBy(s); try { window.localStorage.setItem('pjb-meeting-sort', s) } catch { /* 保存できなくても動く */ } }
 
   const lastBy = useMemo(() => {
@@ -68,7 +87,7 @@ export default function MeetingPage() {
     return m
   }, [updates])
   const openRisks = useMemo(() => risks.filter(r => !isClosedStatus(r.status)), [risks])
-  // 案件ごとの、開いているリスク（リスク→ペンディング、期限の早い順）
+  // 案件ごとの、開いているリスク（重要度の高い順 → リスク→ペンディング → 期限の早い順）
   const risksBy = useMemo(() => {
     const m = new Map<string, Risk[]>()
     for (const r of openRisks) m.set(r.project_id, [...(m.get(r.project_id) ?? []), r])
@@ -76,24 +95,15 @@ export default function MeetingPage() {
     for (const list of Array.from(m.values())) list.sort((a, b) => rank(a) - rank(b) || (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'))
     return m
   }, [openRisks])
-  const riskInfo = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10)
-    const m = new Map<string, { risk: number; pending: number; overdue: boolean; major: boolean }>()
-    for (const r of openRisks) {
-      const x = m.get(r.project_id) ?? { risk: 0, pending: 0, overdue: false, major: false }
-      if (isPendingKind(r.kind)) x.pending++; else x.risk++
-      if (r.due_date && r.due_date < today) x.overdue = true
-      if (r.severity === 'S' || r.severity === 'A') x.major = true
-      m.set(r.project_id, x)
-    }
-    return m
-  }, [openRisks])
+  const cardBy = useMemo(() => new Map(cards.map(c => [c.project.id, c])), [cards])
+
   const levelOf = (p: Project): 0 | 1 | 2 | 3 => {
+    const today = todayYmd()
     const h = p.status === '完了' ? '' : lastBy.get(p.id)?.health   // 完了した案件は、古い「遅れ」は見ない
-    const info = riskInfo.get(p.id)
-    if (h === '遅れ' || info?.overdue || info?.major) return 3
-    if (h === '注意' || (info?.risk ?? 0) > 0) return 2
-    return (info?.pending ?? 0) > 0 ? 1 : 0
+    const list = risksBy.get(p.id) ?? []
+    if (h === '遅れ' || list.some(r => riskIsOverdue(r, today) || riskIsMajor(r))) return 3
+    if (h === '注意' || list.some(r => !isPendingKind(r.kind))) return 2
+    return list.length > 0 ? 1 : 0
   }
 
   const businesses = useMemo(() => Array.from(new Set(projects.map(p => normalizeBusiness(p.business)))), [projects])
@@ -106,21 +116,50 @@ export default function MeetingPage() {
     if (p.meeting_mode === 'on') return true
     return statuses.includes(p.status) || (p.status === '完了' && hasOpenRisk.has(p.id))
   }
+  // 上のバー（事業・担当）で絞った案件
+  const scopedProjects = useMemo(() => projects.filter(p =>
+    (business === 'all' || normalizeBusiness(p.business) === business)
+    && (pm === 'all' || (pm === '__none' ? !p.pm_name : p.pm_name === pm))), [projects, business, pm])
 
-  const { sections, hiddenEmpty } = useMemo(() => {
-    const list = projects.filter(p => inScope(p)
-      && (business === 'all' || normalizeBusiness(p.business) === business)
-      && (pm === 'all' || (pm === '__none' ? !p.pm_name : p.pm_name === pm)))
-    const withInfo: Row[] = list.map(p => {
+  // 対象の案件の、一覧用の情報（すべての絞り込みの前）
+  const targetRows: Row[] = useMemo(() => {
+    const today = todayYmd()
+    return scopedProjects.filter(p => inScope(p)).map(p => {
       const last = lastBy.get(p.id) ?? null
-      const info = riskInfo.get(p.id)
+      const list = risksBy.get(p.id) ?? []
       const open = openDateOf(p, autoBy.get(p.id)?.openWeek)
+      const baseline = p.baseline_open_date ? parseYmd(p.baseline_open_date) : null
+      const diff = open && baseline ? diffDays(baseline, open.date) : null
+      const c = cardBy.get(p.id)
+      const gap = c && hasBudgetKpi(p.business) && c.totalBudget > 0 ? c.executionBudget - c.totalBudget : null
+      const budget: Budget = {
+        gap, gapRate: gap !== null && c ? gap / c.totalBudget : null,
+        margin: c && c.bnsSell > 0 ? c.grossMargin : null,
+      }
+      const budgetBad = p.status !== '完了' && ((budget.gapRate ?? 0) > 0.01 || (budget.margin !== null && budget.margin < TARGET_MARGIN))
       // 完了した案件は、毎週の更新は求めない（リスクがあるから出ているだけ）
       const fresh: Freshness | 'na' = p.status === '完了' ? 'na' : freshnessOf(last?.created_at ?? null, now)
-      return { p, last, fresh, open, level: levelOf(p), rc: info?.risk ?? 0, pc: info?.pending ?? 0, empty: !last && !info && !autoBy.get(p.id) && !open }
+      const top = list[0] ?? null
+      return {
+        p, last, fresh, open, level: levelOf(p), rc: list.filter(r => !isPendingKind(r.kind)).length, pc: list.filter(r => isPendingKind(r.kind)).length,
+        empty: !last && list.length === 0 && !autoBy.get(p.id) && !open && !baseline,
+        baseline, diff, budget, budgetBad, top, moreRisks: Math.max(list.length - 1, 0),
+        nextAction: (top?.next_action?.trim() || last?.next_action?.trim() || ''),
+        affectsOpen: list.some(r => r.affects_open), overdue: list.some(r => riskIsOverdue(r, today)),
+        major: list.some(riskIsMajor), decision: list.some(riskNeedsDecision),
+      }
     })
-    let rows = onlyStale ? withInfo.filter(r => r.fresh !== 'fresh' && r.fresh !== 'na') : withInfo
-    if (onlyRisk) rows = rows.filter(r => r.level > 0)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopedProjects, statuses, lastBy, autoBy, risksBy, cardBy, hasOpenRisk])
+
+  const { sections, hiddenEmpty } = useMemo(() => {
+    let rows = onlyStale ? targetRows.filter(r => r.fresh !== 'fresh' && r.fresh !== 'na') : targetRows
+    if (quick === 'delay') rows = rows.filter(r => (r.diff ?? 0) > 0)
+    else if (quick === 'delayrisk') rows = rows.filter(r => r.affectsOpen)
+    else if (quick === 'major') rows = rows.filter(r => r.major)
+    else if (quick === 'overdue') rows = rows.filter(r => r.overdue)
+    else if (quick === 'decision') rows = rows.filter(r => r.decision)
+    else if (quick === 'budget') rows = rows.filter(r => r.budgetBad)
     // 記載のない案件は隠す（更新が足りない案件を探すときは、隠さない）
     const hideEmpty = !showEmpty && !onlyStale
     const hiddenEmpty = hideEmpty ? rows.filter(r => r.empty).length : 0
@@ -137,40 +176,57 @@ export default function MeetingPage() {
       }
       const lvl = (u: Row[]) => Math.max(...u.map(r => r.level))
       const cnt = (u: Row[]) => u.reduce((t, r) => t + r.rc + r.pc, 0)
+      const dly = (u: Row[]) => Math.max(...u.map(r => r.diff ?? -9999))
       return Array.from(units.values())
         .map(u => u.sort((a, b) => (a.p.period_no ?? 99) - (b.p.period_no ?? 99) || time(a) - time(b)))
         .sort((a, b) => {
           const byOpen = Math.min(...a.map(time)) - Math.min(...b.map(time))
           const key = sortBy === 'risk' ? (lvl(b) - lvl(a)) || (cnt(b) - cnt(a))
+            : sortBy === 'delay' ? dly(b) - dly(a)
             : sortBy === 'stale' ? Math.min(...a.map(lastAt)) - Math.min(...b.map(lastAt)) : 0
           return key || (Number.isFinite(byOpen) ? byOpen : 0) || a[0].p.name.localeCompare(b[0].p.name, 'ja')
         })
     }
-    // OPEN順のときだけ、事業ごとにまとめる。リスク順・更新順は、事業をまたいで1本に並べる
+    // OPEN順のときだけ、事業ごとにまとめる。それ以外は、事業をまたいで1本に並べる
     const sections = (sortBy === 'open' ? [...BUSINESSES, UNCLASSIFIED] : ['']).map(name => {
       const inBiz = name ? rows.filter(r => normalizeBusiness(r.p.business) === name) : rows
       const unitList = buildUnits(inBiz)
       return { name, units: unitList, rows: unitList.flat() }
     }).filter(sec => sec.rows.length > 0)
     return { sections, hiddenEmpty }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projects, statuses, business, pm, onlyStale, onlyRisk, showEmpty, sortBy, lastBy, autoBy, hasOpenRisk, riskInfo])
+  }, [targetRows, onlyStale, quick, showEmpty, sortBy])
   const flat = sortBy !== 'open'
 
-  const target = projects.filter(p => inScope(p))
-  const needUpdate = target.filter(p => p.status !== '完了')
-  const freshN = needUpdate.filter(p => freshnessOf(lastBy.get(p.id)?.created_at ?? null, now) === 'fresh').length
-  const lateN = target.filter(p => p.status !== '完了' && lastBy.get(p.id)?.health === '遅れ').length
-  const warnN = target.filter(p => p.status !== '完了' && lastBy.get(p.id)?.health === '注意').length
-  const targetRisks = openRisks.filter(r => target.some(p => p.id === r.project_id))
-  const riskN = targetRisks.filter(r => !isPendingKind(r.kind)).length
-  const pendN = targetRisks.length - riskN
+  // 上の数字（対象の案件の分）
+  const active = targetRows.filter(r => r.p.status !== '完了')
+  const targetIds = new Set(targetRows.map(r => r.p.id))
+  const targetRisks = openRisks.filter(r => targetIds.has(r.project_id))
+  const today = todayYmd()
+  const delayN = active.filter(r => (r.diff ?? 0) > 0).length
+  const delayRiskN = active.filter(r => r.affectsOpen).length
+  const majorN = targetRisks.filter(riskIsMajor).length
+  const overdueN = targetRisks.filter(r => riskIsOverdue(r, today)).length
+  const decisionN = targetRisks.filter(riskNeedsDecision).length
+  const budgetN = active.filter(r => r.budgetBad).length
+  const needUpdate = targetRows.filter(r => r.p.status !== '完了')
+  const freshN = needUpdate.filter(r => r.fresh === 'fresh').length
+  const needBaseline = phase2 ? active.filter(r => !r.baseline && r.open) : []
   const openProject = openId ? projects.find(p => p.id === openId) ?? null : null
   const openRisk = openRiskId ? risks.find(r => r.id === openRiskId) ?? null : null
-  // 上のバー（事業・担当）で絞った案件。リスク管理ビューが使う
-  const scopedProjects = useMemo(() => projects.filter(p =>
-    (business === 'all' || normalizeBusiness(p.business) === business)
-    && (pm === 'all' || (pm === '__none' ? !p.pm_name : p.pm_name === pm))), [projects, business, pm])
+  const toggleQuick = (q: Quick) => setQuick(quick === q ? '' : q)
+
+  // 当初OPEN日がまだない案件に、いまのOPEN見込みを「当初」として入れる（入れたあとも、案件ごとに直せる）
+  const fixBaselines = async () => {
+    if (!window.confirm(`${needBaseline.length}件の案件に、いまのOPEN見込みを「当初OPEN日」として固定します。\n（あとから、案件ごとに日付を直せます）\nよろしいですか？`)) return
+    setFixing(true)
+    const at = new Date().toISOString()
+    const results = await Promise.all(needBaseline.map(r => supabase.from('pjb_projects')
+      .update({ baseline_open_date: toYmd(r.open!.date), baseline_open_set_at: at, baseline_open_note: '導入時のOPEN見込みで固定' }).eq('id', r.p.id)))
+    setFixing(false)
+    const failed = results.find(x => x.error)
+    if (failed?.error) alert(`固定できなかった案件があります：${failed.error.message}`)
+    reload()
+  }
 
   // 詳細パネルの外側を押したら閉じる
   const drawerOpen = !!openId || !!openRiskId || !!newRisk
@@ -188,69 +244,96 @@ export default function MeetingPage() {
     return () => { window.removeEventListener('mousedown', onDown, true); window.removeEventListener('click', onClick, true); window.removeEventListener('keydown', onKey) }
   }, [drawerOpen])
 
-  const renderRow = ({ p, last, fresh, open, level, rc, pc }: Row, inGroup: boolean) => {
+  const COLS = 9
+  const renderRow = (r: Row, inGroup: boolean) => {
+    const { p, last, fresh, open, level, rc, pc, baseline, diff, budget, top, moreRisks, nextAction } = r
     const auto = autoBy.get(p.id)
     const pi = phaseIndex(auto?.phase ?? last?.phase)
     const differs = !!auto && !!last?.phase && last.phase !== auto.phase
     const days = open ? daysUntil(open.date, now) : null
-    const myRisks = risksBy.get(p.id) ?? []
+    const myRisks = expandRisks ? risksBy.get(p.id) ?? [] : []
     const rowCls = `cursor-pointer hover:bg-slate-50 ${openId === p.id ? 'bg-sky-50' : ''}`
     const sub = [inGroup ? '' : normalizeBusiness(p.business), p.pm_name, p.room_count ? `${p.room_count}室` : '', p.status !== '進行中' ? p.status : ''].filter(Boolean).join('・')
     const done = pi === PHASES.length - 1
-    const freshLabel = fresh === 'fresh' ? `今週更新済（${ageLabel(last?.created_at ?? null, now)}）`
+    const freshLabel = fresh === 'fresh' ? `更新済（${ageLabel(last?.created_at ?? null, now)}）`
       : fresh === 'na' ? '' : fresh === 'none' ? '未更新' : `未更新（${ageLabel(last?.created_at ?? null, now)}）`
+    const openRiskDrawer = (id: string) => { setOpenId(null); setNewRisk(null); setOpenRiskId(id) }
     return (
       <Fragment key={p.id}>
         <tr onClick={() => setOpenId(p.id)} className={`${myRisks.length ? '' : 'border-b border-slate-100'} ${rowCls}`}>
           <td className={`border-l-4 ${LEVEL_BAR[level]} py-2.5 pr-3 ${inGroup ? 'pl-7' : 'pl-3'}`}>
-            <div className="font-medium text-slate-900">{inGroup ? (periodLabelOf(p) || p.name) : nameOf(p)}</div>
-            {sub && <div className="text-[12px] text-slate-400">{sub}</div>}
+            <div className="font-medium text-slate-900 truncate max-w-[210px]" title={inGroup ? (periodLabelOf(p) || p.name) : nameOf(p)}>{inGroup ? (periodLabelOf(p) || p.name) : nameOf(p)}</div>
+            {sub && <div className="text-[12px] text-slate-400 truncate max-w-[210px]">{sub}</div>}
           </td>
           <td className="px-3 py-2.5">
-            {pi >= 0 ? (
+            {pi >= 0 && (
               <>
                 <div className="flex gap-0.5">
                   {PHASES.map((ph, i) => <span key={ph} title={ph} className={`h-2.5 flex-1 rounded-sm ${done ? 'bg-emerald-500' : i < pi ? 'bg-sky-300' : i === pi ? 'bg-sky-600' : 'bg-slate-200'}`} />)}
                 </div>
-                <div className="text-[12.5px] text-slate-800 mt-1 font-medium">
+                <div className="text-[12.5px] text-slate-800 mt-1 font-medium whitespace-nowrap">
                   {PHASES[pi]}
                   {auto && <span className="ml-1.5 text-[11px] font-normal text-sky-700" title={`スケジュール「${auto.scheduleName}」${auto.viaOnly ? '（確定の印はなく、版が1つだけのため）' : '（確定）'}から自動`}>自動</span>}
                   {differs && <span className="ml-1.5 text-[11px] font-normal text-amber-700" title={`最新の更新では「${last!.phase}」と入力されています`}>更新と違う</span>}
                 </div>
               </>
-            ) : null}
+            )}
+          </td>
+          <td className="px-3 py-2.5 tabular-nums text-slate-600 whitespace-nowrap">{baseline ? fmtYmdJa(baseline) : ''}</td>
+          <td className="px-3 py-2.5 tabular-nums whitespace-nowrap">
             {open && (
-              <div className={`text-[12px] tabular-nums ${pi >= 0 ? '' : 'mt-0.5'} ${days !== null && days >= 0 && days <= 30 ? 'text-rose-600' : 'text-slate-500'}`}>
-                OPEN {open.approx ? '約' : ''}{fmtYmdJa(open.date)}{days === null ? '' : days < 0 ? `（${-days}日経過）` : days === 0 ? '（本日）' : `（あと${days}日）`}
-              </div>
+              <>
+                <div className="text-slate-800">{open.approx ? '約' : ''}{fmtYmdJa(open.date)}</div>
+                <div className={`text-[12px] ${days !== null && days >= 0 && days <= 30 ? 'text-rose-600' : 'text-slate-400'}`}>{days === null ? '' : days < 0 ? `${-days}日経過` : days === 0 ? '本日' : `あと${days}日`}</div>
+              </>
+            )}
+          </td>
+          <td className="px-3 py-2.5 tabular-nums whitespace-nowrap">
+            {diff !== null && (diff > 0 ? <span className="text-rose-600 font-medium">+{diff}日</span> : diff < 0 ? <span className="text-slate-500">−{-diff}日</span> : <span className="text-slate-300">±0</span>)}
+          </td>
+          <td className="px-3 py-2.5 tabular-nums whitespace-nowrap">
+            {budget.gap !== null && budget.gapRate !== null && (
+              Math.abs(budget.gapRate) <= 0.01
+                ? <div className="text-slate-400 text-[12px]">総予算 ±1%以内</div>
+                : <div className={budget.gapRate > 0 ? 'text-rose-600 font-medium' : 'text-slate-500'} title="実行費用 − PJ総予算（プラス＝総予算より上振れ）">総予算 {signedK(budget.gap)}</div>
+            )}
+            {budget.margin !== null && (
+              budget.margin < TARGET_MARGIN
+                ? <div className="text-rose-600 text-[12px]" title={`BNS利益率の目標は${TARGET_MARGIN * 100}%`}>利益率 {(budget.margin * 100).toFixed(1)}%（{((budget.margin - TARGET_MARGIN) * 100).toFixed(1).replace('-', '−')}pt）</div>
+                : <div className="text-slate-400 text-[12px]">利益率 {(budget.margin * 100).toFixed(1)}%</div>
             )}
           </td>
           <td className="px-3 py-2.5">
-            <div className="flex flex-col items-start gap-1">
-              {rc > 0 && <span className="inline-block px-2 py-0.5 rounded-md border text-[12px] bg-rose-50 text-rose-700 border-rose-200">リスク {rc}</span>}
-              {pc > 0 && <span className="inline-block px-2 py-0.5 rounded-md border text-[12px] bg-violet-50 text-violet-700 border-violet-200">ペンディング {pc}</span>}
-            </div>
+            {top ? (
+              <div onClick={e => { e.stopPropagation(); openRiskDrawer(top.id) }} className="flex items-center gap-1.5 hover:underline" title={`${top.title}（押すと詳細）`}>
+                {top.severity && <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] font-semibold ${SEV_CLS[top.severity] ?? ''}`}>{top.severity}</span>}
+                <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] ${kindCls(top.kind)}`}>{isPendingKind(top.kind) ? 'ペンディング' : riskKindLabel(top.kind) === 'リスク（区分未選択）' ? 'リスク' : top.kind}</span>
+                <span className="truncate max-w-[220px] text-slate-800">{top.title}</span>
+                {moreRisks > 0 && <span className="shrink-0 text-[12px] text-slate-400">ほか{moreRisks}件</span>}
+              </div>
+            ) : null}
           </td>
+          <td className="px-3 py-2.5 text-slate-700"><div className="truncate max-w-[220px]" title={nextAction}>{nextAction}</div></td>
           <td className="px-3 py-2.5 text-slate-700">
             <div className="flex flex-wrap items-center gap-1.5">
               {last && <span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${HEALTH_CLS[last.health] ?? ''}`}>{last.health}</span>}
-              {freshLabel && <span className={`text-[11.5px] ${fresh === 'fresh' ? 'text-emerald-700' : 'text-rose-600'}`}>{freshLabel}</span>}
+              {freshLabel && <span className={`text-[11.5px] whitespace-nowrap ${fresh === 'fresh' ? 'text-emerald-700' : 'text-rose-600'}`}>{freshLabel}</span>}
             </div>
-            {last?.body && <div className="max-w-[460px] whitespace-pre-wrap mt-1">{last.body}</div>}
+            {last?.body && <div className="truncate max-w-[200px] text-[12px] text-slate-500 mt-0.5" title={last.body}>{last.body}</div>}
           </td>
         </tr>
         {myRisks.length > 0 && (
           <tr onClick={() => setOpenId(p.id)} className={`border-b border-slate-100 ${rowCls}`}>
-            <td colSpan={4} className={`border-l-4 ${LEVEL_BAR[level]} pb-2.5 pr-3 ${inGroup ? 'pl-7' : 'pl-3'}`}>
+            <td colSpan={COLS} className={`border-l-4 ${LEVEL_BAR[level]} pb-2.5 pr-3 ${inGroup ? 'pl-7' : 'pl-3'}`}>
               <div className="grid gap-1 rounded-md bg-rose-50/50 px-3 py-2">
-                {myRisks.map(r => {
-                  const late = !!r.due_date && r.due_date < todayYmd()
+                {myRisks.map(x => {
+                  const late = riskIsOverdue(x, today)
                   return (
-                    <div key={r.id} onClick={e => { e.stopPropagation(); setOpenId(null); setOpenRiskId(r.id) }} className="flex items-start gap-2 text-[12.5px] leading-snug hover:bg-rose-100/60 rounded cursor-pointer" title="押すと、このリスクの詳細を開きます">
-                      {r.severity && <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] font-semibold ${SEV_CLS[r.severity] ?? ''}`}>{r.severity}</span>}
-                      <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] ${kindCls(r.kind)}`}>{isPendingKind(r.kind) ? 'ペンディング' : riskKindLabel(r.kind)}</span>
-                      <span className="text-slate-800 whitespace-pre-wrap">{r.title}</span>
-                      <span className={`shrink-0 ${late ? 'text-rose-600 font-medium' : 'text-slate-400'}`}>{r.status !== '対応中' ? `${r.status}　` : ''}{r.owner ? `担当 ${r.owner}　` : ''}{r.due_date ? `期限 ${r.due_date.slice(5).replace('-', '/')}${late ? '（超過）' : ''}` : ''}</span>
+                    <div key={x.id} onClick={e => { e.stopPropagation(); openRiskDrawer(x.id) }} className="flex items-start gap-2 text-[12.5px] leading-snug hover:bg-rose-100/60 rounded cursor-pointer" title="押すと、このリスクの詳細を開きます">
+                      {x.severity && <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] font-semibold ${SEV_CLS[x.severity] ?? ''}`}>{x.severity}</span>}
+                      <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] ${kindCls(x.kind)}`}>{isPendingKind(x.kind) ? 'ペンディング' : riskKindLabel(x.kind)}</span>
+                      <span className="text-slate-800 whitespace-pre-wrap">{x.title}</span>
+                      <span className={`shrink-0 ${late ? 'text-rose-600 font-medium' : 'text-slate-400'}`}>{x.status !== '対応中' ? `${x.status}　` : ''}{x.owner ? `担当 ${x.owner}　` : ''}{x.due_date ? `期限 ${x.due_date.slice(5).replace('-', '/')}${late ? '（超過）' : ''}` : ''}</span>
                     </div>
                   )
                 })}
@@ -266,7 +349,7 @@ export default function MeetingPage() {
 
   return (
     <TopShell active="meeting">
-      <div className="p-4 lg:p-6 max-w-[1400px]">
+      <div className="p-4 lg:p-6 max-w-[1800px]">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-3">
           <h1 className="text-[20px] font-semibold text-slate-900">全体会議</h1>
           <span className="text-[13px] text-slate-500">毎週水曜の全体会議／火曜の定例までに、各案件の更新を入れてください（週の区切り：水曜18時）</span>
@@ -310,11 +393,26 @@ export default function MeetingPage() {
         )}
 
         {view === 'progress' && (<>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-          <Tile label="対象の案件" value={`${target.length}件`} />
-          <Tile label="今週の更新" value={`${freshN} / ${needUpdate.length}`} tone={freshN === needUpdate.length ? 'ok' : 'warn'} />
-          <Tile label="状態が「遅れ」「注意」" value={`${lateN + warnN}件`} sub={`遅れ ${lateN}件・注意 ${warnN}件`} tone={lateN > 0 ? 'bad' : warnN > 0 ? 'warn' : 'ok'} />
-          <Tile label="開いているリスク・ペンディング" value={`${riskN + pendN}件`} sub={`リスク ${riskN}件・ペンディング ${pendN}件（押すと絞り込み）`} tone={riskN > 0 ? 'bad' : undefined} active={onlyRisk} onClick={() => setOnlyRisk(!onlyRisk)} />
+        {!phase2 && !loading && (
+          <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-[13px] px-3 py-2.5 leading-relaxed">
+            「当初OPEN日」「差異」「ネクストアクション」を使うには、Supabase の SQL Editor で <b>supabase-pj-budget-patch-038.sql</b> を実行してください（実行したら、このページを再読み込みします）。
+          </div>
+        )}
+        {needBaseline.length > 0 && (
+          <div className="mb-3 rounded-lg border border-sky-200 bg-sky-50 text-sky-900 text-[13px] px-3 py-2.5 flex flex-wrap items-center gap-3">
+            <span>OPEN見込みがあるのに、当初OPEN日がない案件が {needBaseline.length}件 あります。いまの見込みを「当初」として固定すると、これ以降のずれが「差異」に出ます。</span>
+            <button onClick={fixBaselines} disabled={fixing} className="px-3 py-1.5 rounded-lg bg-sky-700 text-white text-[13px] disabled:opacity-40">{fixing ? '固定中…' : `いまの見込みで固定する（${needBaseline.length}件）`}</button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2 mb-3">
+          <Tile label="対象の案件" value={`${targetRows.length}`} />
+          <Tile label="開業遅延" value={`${delayN}`} sub="最新見込み＞当初" tone={delayN > 0 ? 'bad' : undefined} active={quick === 'delay'} onClick={() => toggleQuick('delay')} />
+          <Tile label="開業遅延リスク" value={`${delayRiskN}`} sub="開業に影響するリスクあり" tone={delayRiskN > 0 ? 'bad' : undefined} active={quick === 'delayrisk'} onClick={() => toggleQuick('delayrisk')} />
+          <Tile label="重大リスク" value={`${majorN}`} sub="S・A（件）" tone={majorN > 0 ? 'bad' : undefined} active={quick === 'major'} onClick={() => toggleQuick('major')} />
+          <Tile label="期限超過" value={`${overdueN}`} sub="リスクの期限（件）" tone={overdueN > 0 ? 'bad' : undefined} active={quick === 'overdue'} onClick={() => toggleQuick('overdue')} />
+          <Tile label="判断待ち" value={`${decisionN}`} sub="判断が必要な事項（件）" tone={decisionN > 0 ? 'warn' : undefined} active={quick === 'decision'} onClick={() => toggleQuick('decision')} />
+          <Tile label="今週の更新" value={`${freshN} / ${needUpdate.length}`} sub="押すと、未更新だけ" tone={freshN === needUpdate.length ? 'ok' : 'warn'} active={onlyStale} onClick={() => setOnlyStale(!onlyStale)} />
         </div>
 
         <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -322,11 +420,11 @@ export default function MeetingPage() {
             <button key={s} className={chip(statuses.includes(s))} onClick={() => setStatuses(statuses.includes(s) ? statuses.filter(x => x !== s) : [...statuses, s])}>{s}</button>
           ))}
           <span className="w-px h-6 bg-slate-200 mx-1" />
-          <select value={sortBy} onChange={e => chooseSort(e.target.value as SortKey)} className={`px-3 py-1.5 rounded-lg border text-[13px] ${sortBy !== 'open' ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-300 bg-white'}`} title="リスク順・更新順にすると、事業をまたいで1本に並びます">
+          <select value={sortBy} onChange={e => chooseSort(e.target.value as SortKey)} className={`px-3 py-1.5 rounded-lg border text-[13px] ${sortBy !== 'open' ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-slate-300 bg-white'}`} title="OPEN順以外にすると、事業をまたいで1本に並びます">
             {SORTS.map(([v, label]) => <option key={v} value={v}>並び順：{label}</option>)}
           </select>
-          <button className={chip(onlyRisk)} onClick={() => setOnlyRisk(!onlyRisk)}>リスクがある案件だけ</button>
-          <button className={chip(onlyStale)} onClick={() => setOnlyStale(!onlyStale)}>今週の更新がない案件だけ</button>
+          <button className={chip(quick === 'budget')} onClick={() => toggleQuick('budget')} title="総予算を1%より超えている、または、BNS利益率が目標の5%に届いていない案件">予算に差異がある案件（{budgetN}）</button>
+          <button className={chip(expandRisks)} onClick={() => setExpandRisks(!expandRisks)} title="画面共有のとき、リスクを全件、行の下に開きます">リスクを全件開く</button>
           <select value="" onChange={e => { if (e.target.value) setOpenId(e.target.value) }} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[13px]" title="一覧に出ていない案件（完了など）に、リスクやコメントを足すときに選びます">
             <option value="">一覧にない案件を開く…</option>
             {projects.filter(p => !inScope(p)).map(p => <option key={p.id} value={p.id}>{nameOf(p)}（{p.status}{p.meeting_mode === 'off' ? '・追わない' : ''}）</option>)}
@@ -334,26 +432,31 @@ export default function MeetingPage() {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-          <table className="w-full text-[13px] min-w-[960px]">
+          <table className="w-full text-[13px] min-w-[1400px]">
             <thead>
               <tr className="text-left text-slate-500 bg-slate-50 border-b border-slate-200">
                 <th className="border-l-4 border-l-transparent pl-3 pr-3 py-2.5 font-medium w-[230px]">案件</th>
-                <th className="px-3 py-2.5 font-medium w-[250px]">
+                <th className="px-3 py-2.5 font-medium w-[190px]">
                   <div>進行</div>
                   <div className="flex gap-0.5 text-[10px] font-normal text-slate-400 mt-0.5">{PHASE_SHORT.map(s => <span key={s} className="flex-1 text-center">{s}</span>)}</div>
                 </th>
-                <th className="px-3 py-2.5 font-medium w-[130px]">リスク</th>
-                <th className="px-3 py-2.5 font-medium">今週の状態・ひと言</th>
+                <th className="px-3 py-2.5 font-medium w-[100px]">当初OPEN</th>
+                <th className="px-3 py-2.5 font-medium w-[120px]">最新OPEN見込み</th>
+                <th className="px-3 py-2.5 font-medium w-[72px]">差異</th>
+                <th className="px-3 py-2.5 font-medium w-[190px]">予算</th>
+                <th className="px-3 py-2.5 font-medium">主要リスク</th>
+                <th className="px-3 py-2.5 font-medium">ネクストアクション</th>
+                <th className="px-3 py-2.5 font-medium w-[220px]">状態・ひと言</th>
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan={4} className="text-center text-slate-400 py-10">読み込み中…</td></tr>}
-              {!loading && sections.length === 0 && <tr><td colSpan={4} className="text-center text-slate-400 py-10">該当する案件がありません</td></tr>}
+              {loading && <tr><td colSpan={COLS} className="text-center text-slate-400 py-10">読み込み中…</td></tr>}
+              {!loading && sections.length === 0 && <tr><td colSpan={COLS} className="text-center text-slate-400 py-10">該当する案件がありません</td></tr>}
               {sections.map(sec => (
                 <Fragment key={sec.name || 'all'}>
                   {sec.name && (
                     <tr className="bg-slate-50 border-y border-slate-200">
-                      <td colSpan={4} className="px-3 py-2">
+                      <td colSpan={COLS} className="px-3 py-2">
                         <span className="inline-block w-2 h-2 rounded-full mr-2 align-middle" style={{ backgroundColor: BIZ_COLOR[sec.name] ?? '#94A3B8' }} />
                         <span className="text-[14px] font-bold text-slate-900">{sec.name}</span>
                         <span className="ml-3 text-[12.5px] text-slate-500">{sec.rows.length}件　今週の更新 {sec.rows.filter(r => r.fresh === 'fresh').length}/{sec.rows.filter(r => r.fresh !== 'na').length}　開いているリスク {sec.rows.reduce((t, r) => t + r.rc + r.pc, 0)}件</span>
@@ -366,7 +469,7 @@ export default function MeetingPage() {
                       <Fragment key={unit[0].p.group_id ?? unit[0].p.id}>
                         {grouped && (
                           <tr className="border-b border-slate-100">
-                            <td colSpan={4} className="pl-3 pr-3 pt-2.5 pb-0.5 text-[13px] font-semibold text-slate-900">{unit[0].p.name}<span className="ml-2 text-[12px] font-normal text-slate-400">{unit.length}期{flat ? `・${normalizeBusiness(unit[0].p.business)}` : ''}</span></td>
+                            <td colSpan={COLS} className="pl-3 pr-3 pt-2.5 pb-0.5 text-[13px] font-semibold text-slate-900">{unit[0].p.name}<span className="ml-2 text-[12px] font-normal text-slate-400">{unit.length}期{flat ? `・${normalizeBusiness(unit[0].p.business)}` : ''}</span></td>
                           </tr>
                         )}
                         {unit.map(r => renderRow(r, grouped))}
@@ -388,7 +491,9 @@ export default function MeetingPage() {
           <div className="mt-2 text-[12.5px] text-slate-500">未記載の案件も表示しています。<button onClick={() => setShowEmpty(false)} className="ml-2 underline text-slate-600">隠す</button></div>
         )}
         <p className="text-[12px] text-slate-400 mt-2 leading-relaxed">
-          行を押すと、更新の入力・リスクの登録ができます。左端の色：赤＝状態が「遅れ」または期限超過のリスクあり／橙＝「注意」またはリスクあり／紫＝ペンディングのみ。「今週更新済」は、今週（{md(cycleStart(now).toISOString())} 18時から）に更新があること。フェーズは、確定した概算スケジュールの、今日の週の工程から自動で決まります（スケジュールがない案件は、更新で選んだ値）。OPEN予定は、入居前スケジュールの基準OPEN日、なければ概算スケジュールのOPEN週の初日（約）です。
+          行を押すと、更新の入力・当初OPEN日の編集ができます。主要リスクを押すと、そのリスクの詳細が開きます。左端の色：赤＝状態が「遅れ」・期限超過・重大（S・A）のリスクあり／橙＝「注意」またはリスクあり／紫＝ペンディングのみ。
+          差異＝最新OPEN見込み − 当初OPEN日（＋は遅れ）。予算＝実行費用 − PJ総予算（＋は上振れ。±1%以内は差なし。予実管理の対象事業のみ）と、BNS利益率（目標{TARGET_MARGIN * 100}%）。
+          フェーズは、確定した概算スケジュールの、今日の週の工程から自動で決まります。OPEN見込みは、入居前スケジュールの基準OPEN日、なければ概算スケジュールのOPEN週の初日（約）です。「今週の更新済」は、今週（{md(cycleStart(now).toISOString())} 18時から）に更新があること。
         </p>
         </>)}
       </div>
@@ -400,6 +505,8 @@ export default function MeetingPage() {
           updates={updates.filter(u => u.project_id === openProject.id)}
           risks={risks.filter(r => r.project_id === openProject.id)}
           ready={ready}
+          phase2={phase2}
+          latestOpen={openDateOf(openProject, autoBy.get(openProject.id)?.openWeek)}
           autoPhase={autoBy.get(openProject.id)?.phase ?? null}
           onChanged={reload}
           onClose={() => setOpenId(null)}
@@ -419,20 +526,20 @@ export default function MeetingPage() {
 
 function Tile({ label, value, sub, tone, active, onClick }: { label: string; value: string; sub?: string; tone?: 'ok' | 'warn' | 'bad'; active?: boolean; onClick?: () => void }) {
   const cls = tone === 'bad' ? 'text-rose-600' : tone === 'warn' ? 'text-amber-600' : tone === 'ok' ? 'text-emerald-600' : 'text-slate-900'
-  const base = `text-left bg-white rounded-xl border px-4 py-3 ${active ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200'} ${onClick ? 'cursor-pointer hover:bg-slate-50' : ''}`
+  const base = `text-left bg-white rounded-lg border px-3 py-2 ${active ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200'} ${onClick ? 'cursor-pointer hover:bg-slate-50' : ''}`
   const body = (
     <>
-      <div className="text-[12px] text-slate-500">{label}</div>
-      <div className={`text-[22px] font-semibold tabular-nums ${cls}`}>{value}</div>
-      {sub && <div className="text-[11.5px] text-slate-400">{sub}</div>}
+      <div className="text-[12px] text-slate-500 whitespace-nowrap">{label}</div>
+      <div className={`text-[20px] leading-tight font-semibold tabular-nums ${cls}`}>{value}</div>
+      {sub && <div className="text-[11px] text-slate-400 truncate">{sub}</div>}
     </>
   )
   return onClick ? <button type="button" onClick={onClick} className={base}>{body}</button> : <div className={base}>{body}</div>
 }
 
 // ---- 案件の詳細パネル（更新の入力・リスク／ペンディング・履歴）----
-function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose, onOpenRisk, onNewRisk }: {
-  project: Project; updates: StatusUpdate[]; risks: Risk[]; ready: boolean; autoPhase: string | null; onChanged: () => void; onClose: () => void
+function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, onChanged, onClose, onOpenRisk, onNewRisk }: {
+  project: Project; updates: StatusUpdate[]; risks: Risk[]; ready: boolean; phase2: boolean; latestOpen: ReturnType<typeof openDateOf>; autoPhase: string | null; onChanged: () => void; onClose: () => void
   onOpenRisk: (id: string) => void; onNewRisk: () => void
 }) {
   const last = updates[0]
@@ -443,7 +550,11 @@ function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose, 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showDone, setShowDone] = useState(false)
-  const open = openDateOf(project)
+  const open = latestOpen
+  const [nextAction, setNextAction] = useState('')
+  const [baseDate, setBaseDate] = useState(project.baseline_open_date ?? '')
+  const [baseNote, setBaseNote] = useState(project.baseline_open_note ?? '')
+  const [baseBusy, setBaseBusy] = useState(false)
 
   useEffect(() => { try { const a = localStorage.getItem('pjb-meeting-author'); if (a && !project.pm_name) setAuthor(a) } catch { /* 読めなくても動く */ } }, [project.pm_name])
 
@@ -458,10 +569,24 @@ function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose, 
     setBusy(true)
     setError('')
     try { if (author.trim()) localStorage.setItem('pjb-meeting-author', author.trim()) } catch { /* 保存できなくても動く */ }
-    const { error: e } = await supabase.from('pjb_status_updates').insert({ project_id: project.id, phase, health, body: body.trim(), author: author.trim() })
+    const { error: e } = await supabase.from('pjb_status_updates').insert({ project_id: project.id, phase, health, body: body.trim(), author: author.trim(), ...(phase2 ? { next_action: nextAction.trim() } : {}) })
     setBusy(false)
     if (e) { setError(`保存できませんでした：${e.message}`); return }
     setBody('')
+    setNextAction('')
+    onChanged()
+  }
+
+  // 当初OPEN日：いまの見込みで固定する／日付を直す／空にする。直した日時と、前の日付は、操作ログに残す
+  const saveBaseline = async (date: string) => {
+    setBaseBusy(true)
+    const { error: e } = await supabase.from('pjb_projects').update({
+      baseline_open_date: date || null, baseline_open_set_at: date ? new Date().toISOString() : null, baseline_open_note: baseNote.trim(),
+    }).eq('id', project.id)
+    setBaseBusy(false)
+    if (e) { alert(`保存できませんでした：${e.message}`); return }
+    await logActivity({ projectId: project.id, action: 'update', entityType: 'project', entityLabel: '当初OPEN日', before: project.baseline_open_date ?? '', after: date })
+    setBaseDate(date)
     onChanged()
   }
 
@@ -503,6 +628,26 @@ function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose, 
           ) : <div className="text-[12px] text-amber-700">SQLパッチ036を実行すると、ここで切り替えられます。</div>}
         </section>
 
+        {phase2 && (
+          <section>
+            <div className="text-[13px] font-medium text-slate-800 mb-1.5">OPEN日</div>
+            <div className="grid grid-cols-2 gap-2 mb-2">
+              <label className="text-[12px] text-slate-500">当初OPEN日
+                <input type="date" value={baseDate} onChange={e => setBaseDate(e.target.value)} className="mt-1 w-full px-2 py-2 rounded-lg border border-slate-300 bg-white text-[13px] text-slate-800" />
+              </label>
+              <div className="text-[12px] text-slate-500">最新OPEN見込み
+                <div className="mt-1 px-2 py-2 rounded-lg bg-slate-50 border border-slate-200 text-[13px] text-slate-800">{open ? `${open.approx ? '約 ' : ''}${fmtYmdJa(open.date)}` : '未設定'}</div>
+              </div>
+            </div>
+            <input value={baseNote} onChange={e => setBaseNote(e.target.value)} placeholder="メモ（固定した理由・見直した理由など）" className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-[13px]" />
+            <div className="flex flex-wrap items-center gap-2 mt-2">
+              <button onClick={() => saveBaseline(baseDate)} disabled={baseBusy || baseDate === (project.baseline_open_date ?? '') && baseNote === (project.baseline_open_note ?? '')} className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-[13px] disabled:opacity-40">当初OPEN日を保存</button>
+              {open && <button onClick={() => saveBaseline(toYmd(open.date))} disabled={baseBusy} className="px-3 py-1.5 rounded-lg border border-slate-300 text-[13px] text-slate-700 bg-white disabled:opacity-40">いまの見込みを、当初にする</button>}
+              <span className="text-[11.5px] text-slate-400">{project.baseline_open_set_at ? `最後に固定・変更：${new Date(project.baseline_open_set_at).toLocaleDateString('ja-JP')}` : ''}</span>
+            </div>
+          </section>
+        )}
+
         <section>
           <div className="text-[13px] font-medium text-slate-800 mb-2">今週の更新</div>
           <div className="grid grid-cols-2 gap-2 mb-2">
@@ -523,6 +668,10 @@ function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose, 
           </div>
           <textarea value={body} onChange={e => setBody(e.target.value)} rows={3} placeholder="ひと言（前回から変わったこと・来週やること）"
             className="w-full px-3 py-2 rounded-lg border border-slate-300 text-[13px] leading-relaxed" />
+          {phase2 && (
+            <textarea value={nextAction} onChange={e => setNextAction(e.target.value)} rows={2} placeholder="ネクストアクション（次にやること・誰が・いつまでに）"
+              className="w-full mt-2 px-3 py-2 rounded-lg border border-slate-300 text-[13px] leading-relaxed" />
+          )}
           {error && <div className="mt-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[12.5px] px-3 py-2">{error}</div>}
           <div className="flex justify-end mt-2">
             <button onClick={saveUpdate} disabled={busy || !ready} className="px-4 py-2 text-[13.5px] rounded-lg bg-blue-600 text-white disabled:opacity-40">{busy ? '保存中…' : '更新を保存'}</button>
@@ -560,6 +709,7 @@ function Panel({ project, updates, risks, ready, autoPhase, onChanged, onClose, 
                   {u.author && <span className="text-slate-400">{u.author}</span>}
                 </div>
                 {u.body && <div className="text-[13px] text-slate-800 whitespace-pre-wrap mt-0.5 leading-relaxed">{u.body}</div>}
+                {u.next_action && <div className="text-[12.5px] text-slate-600 whitespace-pre-wrap mt-0.5 leading-relaxed">次：{u.next_action}</div>}
               </div>
             ))}
           </div>
