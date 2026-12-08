@@ -39,7 +39,7 @@ export async function GET(req: Request) {
   const cfg = await loadPinConfig(admin)
   if (cfg.source === 'error') return fail(500, `PINの設定を読み込めませんでした：${cfg.message}`)
   // 表が使えるか（パッチ045）も返す。ハッシュは返さない
-  const probe = await admin.from('pjb_pin_config').select('id', { head: true, count: 'exact' })
+  const probe = await admin.from('pjb_pin_config').select('id').limit(1)   // HEADだとエラーが見えないので、通常の読み取りで確かめる
   return NextResponse.json({
     source: cfg.source,
     tableReady: !probe.error,
@@ -65,7 +65,7 @@ export async function POST(req: Request) {
 
   const cfg = await loadPinConfig(admin)
   if (cfg.source === 'error') return fail(500, `PINの設定を読み込めませんでした：${cfg.message}`)
-  const probe = await admin.from('pjb_pin_config').select('id', { head: true, count: 'exact' })
+  const probe = await admin.from('pjb_pin_config').select('id').limit(1)   // HEADだとエラーが見えないので、通常の読み取りで確かめる
   if (probe.error) return fail(500, 'PINを保存する準備ができていません（SQLパッチ045を実行してください）')
 
   // --- 失敗回数の制限（ログインと同じ記録を使う） ---
