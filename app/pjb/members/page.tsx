@@ -4,6 +4,7 @@ import { useState } from 'react'
 import TopShell from '../components/TopShell'
 import { useMembers, getStoredMember, setStoredMember, type Member } from '@/lib/pjb/member'
 import { supabase } from '@/lib/supabase'
+import PinSection from './PinSection'
 
 // メンバー：アプリを使う人の名前。PINで入ったあと、自分の名前を一覧から選ぶ。
 // 名前は自己申告で、操作の履歴・更新者に残る。権限の制限（役割ごとの操作可否）は、まだかけていない。
@@ -91,6 +92,8 @@ export default function MembersPage() {
             )}
           </>
         )}
+
+        <PinSection />
       </div>
     </TopShell>
   )
