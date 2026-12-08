@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { SEVERITIES, RISK_KINDS, RISK_STATUSES, RISK_CATEGORIES, STALE_DAYS, isClosedStatus, isPendingKind, riskKindLabel, severityRank, type Risk } from '@/lib/pjb/meeting'
 import type { Project } from '@/lib/pjb/types'
+import type { AlertResult } from '@/lib/pjb/alerts'
 import { nameOf, SEV_CLS, kindCls, todayYmd, daysSince } from './shared'
 
 type SortKey = 'severity' | 'due' | 'stale' | 'new'
@@ -10,9 +11,12 @@ const SORTS: Array<[SortKey, string]> = [['severity', '重要度が高い順'], 
 type Quick = '' | 'major' | 'overdue' | 'decision' | 'stale' | 'unrated' | 'open'
 
 // 案件の絞り込み（事業・担当）は、全体会議の上のバーで共通。ここでは、リスクそのものの絞り込みと並び替え
-export default function RiskView({ projects, risks, cols, onOpenRisk, onNew }: {
+export type AutoItem = { project: Project; alert: AlertResult }
+export default function RiskView({ projects, risks, cols, onOpenRisk, onNew, autos, unknownCount, onPromote }: {
   projects: Project[]; risks: Risk[]; cols: boolean; onOpenRisk: (id: string) => void; onNew: () => void
+  autos?: AutoItem[]; unknownCount?: number; onPromote?: (a: AutoItem) => void   // 自動検知（保存されない）。「リスクにする」で、登録リスクにできる
 }) {
+  const [showAuto, setShowAuto] = useState(true)
   const [quick, setQuick] = useState<Quick>('')
   const [severity, setSeverity] = useState('all')
   const [kind, setKind] = useState('all')
@@ -85,6 +89,30 @@ export default function RiskView({ projects, risks, cols, onOpenRisk, onNew }: {
       {!cols && (
         <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 text-amber-900 text-[13px] px-3 py-2.5 leading-relaxed">
           重要度・現状・対応方針・対応履歴を使うには、Supabase の SQL Editor で <b>supabase-pj-budget-patch-037.sql</b> を実行してください（実行したら、このページを再読み込みします）。実行するまでは、これまでの項目だけで動きます。
+        </div>
+      )}
+
+      {autos && (
+        <div className="mb-4 rounded-xl border border-slate-200 bg-white">
+          <button onClick={() => setShowAuto(v => !v)} className="w-full flex items-center gap-3 px-4 py-2.5 text-left">
+            <span className="text-[14px] font-semibold text-slate-900">自動検知</span>
+            <span className="text-[12.5px] text-slate-500">データから見つけた異常（人が登録したリスクではなく、保存もされません）</span>
+            <span className="ml-auto text-[13px] tabular-nums text-rose-600 font-semibold">{autos.length}件</span>
+            {!!unknownCount && <span className="text-[12px] text-slate-400">判定不可 {unknownCount}項目</span>}
+            <span className="text-slate-400">{showAuto ? '▾' : '▸'}</span>
+          </button>
+          {showAuto && (autos.length === 0 ? <div className="px-4 pb-3 text-[12.5px] text-slate-400">検知された異常はありません（判定できない項目は「判定不可」であり、正常ではありません）。</div> : (
+            <div className="divide-y divide-slate-100 border-t border-slate-100 max-h-72 overflow-y-auto">
+              {autos.map(a => (
+                <div key={`${a.project.id}-${a.alert.key}`} className={`flex items-center gap-3 px-4 py-2 border-l-4 ${a.alert.level === 'high' ? 'border-l-rose-500' : 'border-l-amber-400'}`}>
+                  <a href={`/pjb/${a.project.id}`} className="w-52 shrink-0 truncate text-[13px] font-medium text-slate-900 hover:text-blue-600 hover:underline">{nameOf(a.project)}</a>
+                  <span className="w-36 shrink-0 text-[13px] text-slate-800">{a.alert.label}</span>
+                  <span className="flex-1 min-w-0 truncate text-[12.5px] text-slate-500" title={a.alert.detail}>{a.alert.detail}</span>
+                  {onPromote && <button onClick={() => onPromote(a)} className="shrink-0 px-2.5 py-1 rounded-lg border border-slate-300 text-[12.5px] text-slate-700 hover:bg-slate-50">リスクにする</button>}
+                </div>
+              ))}
+            </div>
+          ))}
         </div>
       )}
 

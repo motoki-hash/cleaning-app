@@ -3,7 +3,7 @@
 import { Fragment, useMemo, useState } from 'react'
 import { addDays, diffDays, parseYmd } from '@/lib/pjb/schedule'
 import { fmtYmdJa } from '@/lib/pjb/meeting'
-import { useScheduleOverview } from '@/lib/pjb/useScheduleOverview'
+import type { ScheduleOverview } from '@/lib/pjb/useScheduleOverview'
 import { ganttRowOf, isScheduleDelayed, type GanttRow, type Span } from '@/lib/pjb/ganttSummary'
 import { nameOf, type Row } from './shared'
 
@@ -13,8 +13,7 @@ type Item = { r: Row; g: GanttRow; openDiff: number | null }
 const SCALES = [['4', '詳細'], ['2', '標準'], ['1', '全体']] as const
 const LABEL_W = 250
 
-export default function ScheduleView({ rows }: { rows: Row[] }) {
-  const ov = useScheduleOverview(true)
+export default function ScheduleView({ rows, ov }: { rows: Row[]; ov: ScheduleOverview }) {
   const [scale, setScale] = useState<'4' | '2' | '1'>('2')
   const [onlyDelay, setOnlyDelay] = useState(false)
   const [hideGaps, setHideGaps] = useState(false)

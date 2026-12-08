@@ -11,7 +11,7 @@ import { KpiCard, AlertList, StatePill, SectionTitle, InlineNumber } from '../co
 import { supabase } from '@/lib/supabase'
 import { periodName, periodLabelOf } from '@/lib/pjb/periods'
 import { useProjectData } from '@/lib/pjb/useProjectData'
-import { summarizeCategory, summarizeProject, buildAlerts, categorySales } from '@/lib/pjb/calc'
+import { summarizeCategory, summarizeProject, buildAlerts, categorySales, hasBudgetKpi } from '@/lib/pjb/calc'
 import { formatYen, formatSignedYen, formatPercent } from '@/lib/pjb/format'
 
 const PURE_CONSTRUCTION = ['解体工事', '内装工事', '追加工事', '分離発注']
@@ -46,7 +46,7 @@ export default function DashboardPage() {
     <Shell projectId={id} projectName={project.name} projectStatus={project.status} active="dashboard" onQuickAdded={reload}>
       <ProjectInfoPanel project={project} onChanged={reload} />
 
-      <ControlSummary project={project} />
+      <ControlSummary project={project} budgetGapRate={hasBudgetKpi(project.business) && totals.totalBudget > 0 ? (totals.executionBudget - totals.totalBudget) / totals.totalBudget : null} margin={totals.bnsSell > 0 ? totals.grossMargin : null} />
 
       <SectionTitle>予算KPI <span className="text-[12px] font-normal text-slate-400 ml-1">金額はすべて税別</span></SectionTitle>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

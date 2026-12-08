@@ -20,6 +20,10 @@ import RiskView from './RiskView'
 import RiskDrawer from './RiskDrawer'
 import MeetingView from './MeetingView'
 import ScheduleView from './ScheduleView'
+import { useScheduleOverview } from '@/lib/pjb/useScheduleOverview'
+import { useAllOrders } from '@/lib/pjb/useAllOrders'
+import { ganttRowOf } from '@/lib/pjb/ganttSummary'
+import { alertsOf, primaryAlerts, unknownAlerts } from '@/lib/pjb/alerts'
 import { BIZ_COLOR, nameOf, md, SEV_CLS, kindCls, todayYmd, type Row, type Budget } from './shared'
 
 const STATUS_CHIPS = ['進行中', '未着手', '保留', '完了'] as const
@@ -49,9 +53,11 @@ const signedK = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(Ma
 export default function MeetingPage() {
   const { ready, riskCols, phase2, phase3, meetings, decisions, projects, updates, risks, autoBy, loading, reload } = useMeetingData()
   const { cards } = useProjectCards(true)
+  const ov = useScheduleOverview(true)
+  const ordersBy = useAllOrders(true)
   const [view, setView] = useState<View>('progress')
   const [openRiskId, setOpenRiskId] = useState<string | null>(null)
-  const [newRisk, setNewRisk] = useState<{ projectId?: string } | null>(null)
+  const [newRisk, setNewRisk] = useState<{ projectId?: string; title?: string } | null>(null)
   const [statuses, setStatuses] = useState<string[]>(['進行中'])
   const [business, setBusiness] = useState('all')
   const [pm, setPm] = useState('all')
@@ -151,6 +157,35 @@ export default function MeetingPage() {
   const targetRows = useMemo(() => allRows.filter(r => scopedIds.has(r.p.id) && inScope(r.p)),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [allRows, scopedProjects, statuses, hasOpenRisk])
+
+  // 自動検知（16種）：対象の進行中の案件ごとに判定。保存はしない
+  const alertInfo = useMemo(() => {
+    const now2 = new Date(); const today2 = new Date(now2.getFullYear(), now2.getMonth(), now2.getDate())
+    const autos: Array<{ project: Project; alert: ReturnType<typeof primaryAlerts>[number] }> = []
+    let unknown = 0
+    if (ov.loading) return { autos, unknown }
+    for (const r of targetRows) {
+      const p = r.p
+      const scheds = ov.scheds.get(p.id) ?? []
+      const gantt = ganttRowOf(p, scheds, ov.tasks.get(p.id) ?? [], ov.bars.get(p.id) ?? [], ov.baselines.get(p.id) ?? null, ov.actuals, ov.milestones.get(p.id) ?? [])
+      const card = cardBy.get(p.id)
+      const lastAt = [r.last?.created_at, ...(risksBy.get(p.id) ?? []).map(x => x.last_progress_at ?? x.created_at), ...decisions.filter(d => d.project_id === p.id).map(d => d.created_at)]
+        .filter((x): x is string => !!x).sort().slice(-1)[0] ?? null
+      const res = alertsOf({
+        today: today2, status: p.status, phaseIdx: phaseIndex(autoBy.get(p.id)?.phase ?? r.last?.phase),
+        openDate: r.open?.date ?? null, baselineOpen: r.baseline, actualOpen: p.actual_open_date ? parseYmd(p.actual_open_date) : null,
+        schedCount: scheds.length, hasFinal: scheds.some(x => x.is_final), gantt,
+        budgetGapRate: r.budget.gapRate, margin: r.budget.margin,
+        orders: ordersBy.get(p.id) ?? [], openRisks: risksBy.get(p.id) ?? [], decisions: decisions.filter(d => d.project_id === p.id),
+        lastActivityAt: lastAt, pmNames: card?.pmNames ?? (p.pm_name ? [p.pm_name] : []), pmNameField: p.pm_name ?? null,
+      })
+      for (const a of primaryAlerts(res)) autos.push({ project: p, alert: a })
+      unknown += unknownAlerts(res).length
+    }
+    autos.sort((a, b) => (a.alert.level === b.alert.level ? 0 : a.alert.level === 'high' ? -1 : 1))
+    return { autos, unknown }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetRows, ov, ordersBy, cardBy, risksBy, decisions, autoBy])
 
   const { sections, hiddenEmpty } = useMemo(() => {
     let rows = onlyStale ? targetRows.filter(r => r.fresh !== 'fresh' && r.fresh !== 'na') : targetRows
@@ -386,13 +421,13 @@ export default function MeetingPage() {
         </div>
 
         {view === 'risk' && (
-          <RiskView projects={scopedProjects} risks={risks} cols={riskCols} onOpenRisk={id => { setOpenId(null); setNewRisk(null); setOpenRiskId(id) }} onNew={() => { setOpenId(null); setOpenRiskId(null); setNewRisk({}) }} />
+          <RiskView projects={scopedProjects} risks={risks} cols={riskCols} onOpenRisk={id => { setOpenId(null); setNewRisk(null); setOpenRiskId(id) }} onNew={() => { setOpenId(null); setOpenRiskId(null); setNewRisk({}) }} autos={alertInfo.autos} unknownCount={alertInfo.unknown} onPromote={a => { setOpenId(null); setOpenRiskId(null); setNewRisk({ projectId: a.project.id, title: `${a.alert.label}：${a.alert.detail}` }) }} />
         )}
         {view === 'meeting' && (
           <MeetingView projects={projects} scopedIds={meetingIds} rows={allRows} risks={risks} riskCols={riskCols} phase3={phase3} meetings={meetings} decisions={decisions}
             onChanged={reload} onOpenRisk={id => { setOpenId(null); setNewRisk(null); setOpenRiskId(id) }} onOpenProject={id => { setOpenRiskId(null); setNewRisk(null); setOpenId(id) }} />
         )}
-        {view === 'schedule' && <ScheduleView rows={targetRows} />}
+        {view === 'schedule' && <ScheduleView rows={targetRows} ov={ov} />}
 
         {view === 'progress' && (<>
         {!phase2 && !loading && (
@@ -520,7 +555,7 @@ export default function MeetingPage() {
         <RiskDrawer key={openRisk.id} risk={openRisk} projects={projects} full={riskCols} onChanged={reload} onCreated={() => {}} onClose={closeDrawers} />
       )}
       {newRisk && (
-        <RiskDrawer key="new" risk={null} projects={projects} defaultProjectId={newRisk.projectId} full={riskCols} onChanged={reload} onCreated={id => { setNewRisk(null); setOpenRiskId(id) }} onClose={closeDrawers} />
+        <RiskDrawer key="new" risk={null} projects={projects} defaultProjectId={newRisk.projectId} initialTitle={newRisk.title} full={riskCols} onChanged={reload} onCreated={id => { setNewRisk(null); setOpenRiskId(id) }} onClose={closeDrawers} />
       )}
     </TopShell>
   )

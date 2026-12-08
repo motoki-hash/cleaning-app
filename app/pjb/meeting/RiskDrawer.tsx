@@ -7,6 +7,7 @@ import {
   type Risk, type RiskLog,
 } from '@/lib/pjb/meeting'
 import type { Project } from '@/lib/pjb/types'
+import RiskTargets from './RiskTargets'
 import { nameOf, SEV_CLS, kindCls, todayYmd, daysSince } from './shared'
 
 type Draft = {
@@ -29,10 +30,11 @@ const draftOf = (r: Risk | null, project?: Project): Draft => ({
 
 const fmtDt = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
 
-export default function RiskDrawer({ risk, projects, defaultProjectId, full, onChanged, onCreated, onClose }: {
+export default function RiskDrawer({ risk, projects, defaultProjectId, initialTitle, full, onChanged, onCreated, onClose }: {
   risk: Risk | null            // null＝新規登録
   projects: Project[]
   defaultProjectId?: string
+  initialTitle?: string        // 新規のとき、タイトルに入れておく文（自動検知から登録するとき）
   full: boolean                // false＝パッチ037の前（基本の項目だけ）
   onChanged: () => void
   onCreated: (id: string) => void
@@ -40,7 +42,7 @@ export default function RiskDrawer({ risk, projects, defaultProjectId, full, onC
 }) {
   const [projectId, setProjectId] = useState(risk?.project_id ?? defaultProjectId ?? '')
   const project = projects.find(p => p.id === projectId)
-  const [d, setD] = useState<Draft>(() => draftOf(risk, projects.find(p => p.id === (risk?.project_id ?? defaultProjectId))))
+  const [d, setD] = useState<Draft>(() => ({ ...draftOf(risk, projects.find(p => p.id === (risk?.project_id ?? defaultProjectId))), ...(!risk && initialTitle ? { title: initialTitle } : {}) }))
   const [author, setAuthor] = useState('')
   const [memo, setMemo] = useState('')
   const [logs, setLogs] = useState<RiskLog[]>([])
@@ -243,6 +245,8 @@ export default function RiskDrawer({ risk, projects, defaultProjectId, full, onC
           </div>
           {risk && changed.length > 0 && <div className="text-[11.5px] text-slate-400">未保存の変更：{changed.map(k => LABEL[k]).join('、')}</div>}
         </section>
+
+        {risk && full && <RiskTargets riskId={risk.id} projectId={risk.project_id} />}
 
         {risk && full && (
           <section>

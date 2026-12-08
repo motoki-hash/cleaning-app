@@ -80,8 +80,8 @@ export function openDateOf(p: Pick<Project, 'open_date' | 'schedule_base_date' |
 }
 
 // ---- フェーズの自動判定：確定した概算スケジュールの、今日の週の工程から決める ----
-type SchedTask = { id: string; project_id: string; schedule_id: string | null; category: string }
-type SchedBar = { task_id: string; schedule_id: string | null; start_week: number | null; length_weeks: number | null }
+type SchedTask = { id: string; project_id: string; schedule_id?: string | null; category: string }
+type SchedBar = { task_id: string; schedule_id?: string | null; start_week: number | null; length_weeks: number | null }
 export type AutoPhase = { phase: Phase; scheduleName: string; viaOnly: boolean; openWeek: number | null }
 
 // 工程の区分 → フェーズ。ここに無い区分（OPEN準備・搬入・運営など）は、工事が終わったあとの「検査・OPEN準備」として扱う
