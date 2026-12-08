@@ -4,17 +4,31 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import BcsMark from './BcsMark'
 import { PIN_LENGTH, AUTO_LOCK_MS, isUnlocked, markUnlocked, lockNow } from '@/lib/pjb/pin'
+import { loadMembers, getStoredMember, setStoredMember, type Member } from '@/lib/pjb/member'
 
-type Phase = 'loading' | 'login' | 'open'
+type Phase = 'loading' | 'login' | 'member' | 'open'
 
 // Budget Control System（PJ予算管理）の入口。PIN（6桁）だけでログインする。メールアドレス・パスワードは不要。
 // 長期間（AUTO_LOCK_MS）まったく使わなかったときだけ、PIN入力に戻る。使うたびに期限は延びる。
 export default function PinGate({ children }: { children: React.ReactNode }) {
   const [phase, setPhase] = useState<Phase>('loading')
+  const [members, setMembers] = useState<Member[]>([])
+
+  // PIN（または前回のログイン）のあと、名前を選ぶ画面を出すか決める。
+  // メンバーが未登録・テーブルが無い・読み込みに失敗したときは、名前を選ばずにそのまま入れる（締め出さない）
+  const afterAuth = useCallback(async (forcePick: boolean) => {
+    const { ready, members: list } = await loadMembers().catch(() => ({ ready: false, members: [] as Member[] }))
+    const active = list.filter(m => m.active)
+    if (!ready || active.length === 0) { setPhase('open'); return }
+    const stored = getStoredMember()
+    if (!forcePick && stored && active.some(m => m.id === stored.id)) { setPhase('open'); return }
+    setMembers(active)
+    setPhase('member')
+  }, [])
 
   useEffect(() => {
     supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (session && isUnlocked()) { setPhase('open'); return }
+      if (session && isUnlocked()) { afterAuth(false); return }
       // 操作のないまま時間がたった／別のログインが残っている場合は、いったん外してPINから入り直す
       if (session) await supabase.auth.signOut({ scope: 'local' })
       setPhase('login')
@@ -23,7 +37,7 @@ export default function PinGate({ children }: { children: React.ReactNode }) {
       if (event === 'SIGNED_OUT') setPhase('login')
     })
     return () => sub.subscription.unsubscribe()
-  }, [])
+  }, [afterAuth])
 
   // 最後の操作時刻を共有ストレージに記録し、一定時間操作がなければログアウトする
   useEffect(() => {
@@ -70,13 +84,37 @@ export default function PinGate({ children }: { children: React.ReactNode }) {
     const { error } = await supabase.auth.setSession({ access_token: json.access_token, refresh_token: json.refresh_token })
     if (error) return `ログインに失敗しました：${error.message}`
     markUnlocked()
-    setPhase('open')
+    await afterAuth(true)
     return null
   }
 
   if (phase === 'loading') return <div className="min-h-screen bg-slate-100" />
   if (phase === 'open') return <>{children}</>
+  if (phase === 'member') return <MemberPicker members={members} onPick={m => { setStoredMember(m); setPhase('open') }} onSkip={() => { setStoredMember(null); setPhase('open') }} />
   return <PinScreen onSubmit={login} />
+}
+
+// PINのあと、「自分の名前」を選ぶ。選んだ名前は、操作履歴や更新者に残る（自己申告で、本人確認ではない）
+function MemberPicker({ members, onPick, onSkip }: { members: Member[]; onPick: (m: Member) => void; onSkip: () => void }) {
+  const last = getStoredMember()
+  return (
+    <div className="min-h-screen bg-slate-100 flex items-center justify-center px-4">
+      <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-sm px-6 py-8">
+        <BcsMark size={44} className="mx-auto mb-3" />
+        <h1 className="text-[20px] font-bold text-slate-900 text-center">あなたの名前を選んでください</h1>
+        <p className="text-[13px] text-slate-500 mt-2 mb-4 text-center">選んだ名前が、操作の履歴や更新者に残ります</p>
+        <div className="grid gap-2 max-h-[50vh] overflow-y-auto">
+          {members.map(m => (
+            <button key={m.id} onClick={() => onPick(m)}
+              className={`h-12 rounded-xl border text-[15px] font-medium text-left px-4 ${last?.id === m.id ? 'border-blue-600 bg-blue-50 text-blue-800' : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'}`}>
+              {m.name}{last?.id === m.id && <span className="ml-2 text-[12px] font-normal text-blue-600">前回</span>}
+            </button>
+          ))}
+        </div>
+        <button onClick={onSkip} className="mt-4 w-full text-[12.5px] text-slate-400 hover:text-slate-600">一覧にない・今は選ばずに入る</button>
+      </div>
+    </div>
+  )
 }
 
 function PinScreen({ onSubmit }: { onSubmit: (pin: string) => Promise<string | null> }) {

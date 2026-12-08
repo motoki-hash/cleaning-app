@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { currentMemberName } from './member'
 
 export async function logActivity(params: {
   projectId: string
@@ -9,9 +10,12 @@ export async function logActivity(params: {
   after?: string | number | null
 }) {
   const { data: { user } } = await supabase.auth.getUser()
+  // 名前を選んでいるときだけ actor_name を付ける（列はSQLパッチ044で追加。名前を選べるのは、パッチ実行後だけ）
+  const actor = currentMemberName()
   await supabase.from('pjb_activity_log').insert({
     project_id: params.projectId,
     user_email: user?.email || null,
+    ...(actor ? { actor_name: actor } : {}),
     action: params.action,
     entity_type: params.entityType,
     entity_label: params.entityLabel || null,

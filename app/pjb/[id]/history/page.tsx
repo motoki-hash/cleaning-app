@@ -42,7 +42,7 @@ export default function HistoryPage() {
             <div key={log.id} className="rounded-lg border border-slate-100 bg-white px-3.5 py-2.5">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-[12px] text-slate-400">{formatDateTime(log.created_at)}</span>
-                <span className="text-[12px] text-slate-400">{log.user_email || '不明なユーザー'}</span>
+                <span className="text-[12px] text-slate-400">{log.actor_name || log.user_email || '不明なユーザー'}</span>
               </div>
               <div className="text-[14px] text-slate-800 font-medium">{log.entity_label || log.entity_type}</div>
               {(log.before_value !== null || log.after_value !== null) && (

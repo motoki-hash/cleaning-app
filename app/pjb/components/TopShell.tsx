@@ -7,6 +7,7 @@ import { authState } from '@/lib/pjb/authState'
 import { supabase } from '@/lib/supabase'
 import { NavIcon } from './Shell'
 import BcsMark from './BcsMark'
+import MemberChip from './MemberChip'
 
 // 案件を開く前の、トップ側のページ（案件一覧・年度の売上分析・リソース管理）の共通の枠。
 // 案件の中の画面（Shell）と同じ、左のメニューを持つ。
@@ -18,6 +19,7 @@ export const TOP_TABS = [
   { key: 'fy', label: '年度の売上分析', href: '/pjb/fy', icon: 'fy' },
   { key: 'resources', label: 'リソース管理', href: '/pjb/resources', icon: 'resources' },
   { key: 'completeness', label: '入力状況', href: '/pjb/completeness', icon: 'completeness' },
+  { key: 'members', label: 'メンバー', href: '/pjb/members', icon: 'investors' },
 ] as const
 
 export default function TopShell({ active, children }: { active: typeof TOP_TABS[number]['key']; children: React.ReactNode }) {
@@ -59,6 +61,7 @@ export default function TopShell({ active, children }: { active: typeof TOP_TABS
             </Link>
           ))}
         </nav>
+        <MemberChip />
       </aside>
 
       {/* スマホ・タブレット: 上のタブ */}

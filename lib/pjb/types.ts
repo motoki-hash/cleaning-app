@@ -298,6 +298,7 @@ export type ActivityLog = {
   id: string
   project_id: string
   user_email: string | null
+  actor_name?: string | null   // 操作した人の名前（パッチ044）
   action: string
   entity_type: string
   entity_label: string | null

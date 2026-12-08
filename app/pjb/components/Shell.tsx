@@ -8,6 +8,7 @@ import type { ProjectStatus } from '@/lib/pjb/types'
 import { logActivity } from '@/lib/pjb/activity'
 import QuickAddSheet from './QuickAddSheet'
 import PeriodSwitcher from './PeriodSwitcher'
+import MemberChip from './MemberChip'
 import { renameGroup } from '@/lib/pjb/periods'
 import { InlineText } from './ui'
 import { authState } from '@/lib/pjb/authState'
@@ -216,6 +217,7 @@ export default function Shell({
             </Link>
           ))}
         </nav>
+        <MemberChip />
         <div className="px-3 py-3 border-t border-white/10 flex gap-2">
           <button
             onClick={() => undoH?.undo()} disabled={!undoH?.canUndo} title="元に戻す（⌘Z / Ctrl+Z）"
