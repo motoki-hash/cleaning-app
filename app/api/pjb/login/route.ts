@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
-import { checkPin, loadPinConfig } from '@/lib/pjb/pinServer'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -17,6 +16,12 @@ const IP_WINDOW_MIN = 15
 const GLOBAL_MAX_FAILS = 30     // 全体で：60分間に30回まで
 const GLOBAL_WINDOW_MIN = 60
 const SHARED_EMAIL = 'pjb-shared@barenotestudio.com'
+
+const safeEqual = (a: string, b: string) => {
+  const ha = crypto.createHash('sha256').update(a).digest()
+  const hb = crypto.createHash('sha256').update(b).digest()
+  return crypto.timingSafeEqual(ha, hb)
+}
 
 const fail = (status: number, error: string, extra: Record<string, unknown> = {}) =>
   NextResponse.json({ error, ...extra }, { status, headers: { 'Cache-Control': 'no-store' } })
@@ -52,10 +57,7 @@ export async function POST(req: Request) {
   if ((globalRes.count ?? 0) >= GLOBAL_MAX_FAILS) return fail(429, '現在ログインが制限されています。しばらくしてからお試しください')
 
   // --- PINの照合 ---
-  // アプリで設定したPIN（あれば）を優先し、なければ環境変数のPINで照合する
-  const cfg = await loadPinConfig(admin)
-  if (cfg.source === 'error') return fail(500, `PINの設定を読み込めませんでした：${cfg.message}`)
-  const ok = checkPin(input, cfg, pin)
+  const ok = safeEqual(input, pin)
   await admin.from('pjb_login_attempts').insert({ ip, success: ok })
   if (!ok) return fail(401, 'PINが違います', { remaining: Math.max(0, IP_MAX_FAILS - (ipFails + 1)) })
 

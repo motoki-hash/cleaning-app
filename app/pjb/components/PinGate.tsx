@@ -9,7 +9,7 @@ import { loadMembers, getStoredMember, setStoredMember, type Member } from '@/li
 type Phase = 'loading' | 'login' | 'member' | 'open'
 
 // Budget Control System（PJ予算管理）の入口。PIN（6桁）だけでログインする。メールアドレス・パスワードは不要。
-// 長期間（AUTO_LOCK_MS）まったく使わなかったときだけ、PIN入力に戻る。使うたびに期限は延びる。
+// 期間が過ぎても、PIN入力には戻さない（ログアウトしたときだけ、PINから入り直す）。
 export default function PinGate({ children }: { children: React.ReactNode }) {
   const [phase, setPhase] = useState<Phase>('loading')
   const [members, setMembers] = useState<Member[]>([])
