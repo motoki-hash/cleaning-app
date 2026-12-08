@@ -1,4 +1,5 @@
-import { phaseIndex, type Risk } from './meeting'
+import { isClosedStatus, openDateOf, phaseIndex, type AutoPhase, type Risk, type StatusUpdate } from './meeting'
+import type { ProjectCardData } from './useProjectCards'
 import type { Project } from './types'
 
 // データの充足率。「管理に必要な情報が入っているか」を、案件のフェーズに応じて数える。
@@ -58,4 +59,34 @@ export function completenessOf(i: CompletenessInput): Completeness {
     if (!d.ok(i)) missing.push({ key: d.key, label: d.label, href: d.href(i.project.id), hint: d.hint })
   }
   return { phaseKnown, applicable, ok: applicable - missing.length, rate: applicable > 0 ? (applicable - missing.length) / applicable : null, missing }
+}
+
+// ---- 全案件ぶんの充足率（入力状況・ホームで共通） ----
+
+export type CompletenessRow = { p: Project; pms: string[]; c: Completeness; phase: string | null }
+export function completenessRowsOf(i: {
+  projects: Project[]; cards: ProjectCardData[]; risks: Risk[]; autoBy: Map<string, AutoPhase>
+  schedBy: Map<string, { count: number; hasFinal: boolean }>; updates: StatusUpdate[]
+}): CompletenessRow[] {
+  const cardBy = new Map(i.cards.map(c => [c.project.id, c]))
+  const lastPhase = new Map<string, string>()
+  for (const u of i.updates) if (!lastPhase.has(u.project_id) && u.phase) lastPhase.set(u.project_id, u.phase)
+  const openBy = new Map<string, Risk[]>()
+  for (const r of i.risks) if (!isClosedStatus(r.status)) openBy.set(r.project_id, [...(openBy.get(r.project_id) ?? []), r])
+  return i.projects
+    .filter(p => p.status === '進行中' && p.meeting_mode !== 'off')
+    .map(p => {
+      const card = cardBy.get(p.id)
+      const auto = i.autoBy.get(p.id)
+      const sch = i.schedBy.get(p.id)
+      const phase = auto?.phase ?? lastPhase.get(p.id) ?? null
+      const pms = card?.pmNames ?? (p.pm_name ? [p.pm_name] : [])
+      const c = completenessOf({
+        project: p, pmNames: pms, qaNames: card?.qaNames ?? [], designNames: card?.designNames ?? [],
+        totalBudget: card?.totalBudget ?? p.total_budget ?? 0,
+        openKnown: !!openDateOf(p, auto?.openWeek),
+        phase, roughCount: sch?.count ?? 0, hasFinal: sch?.hasFinal ?? false, openRisks: openBy.get(p.id) ?? [],
+      })
+      return { p, pms, c, phase }
+    })
 }

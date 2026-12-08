@@ -3,17 +3,16 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import TopShell from '../components/TopShell'
-import { useMeetingData, isClosedStatus, openDateOf, phaseIndex } from '@/lib/pjb/meeting'
+import { useMeetingData, phaseIndex } from '@/lib/pjb/meeting'
 import { useProjectCards } from '@/lib/pjb/useProjectCards'
-import { completenessOf, ITEM_LABEL, type ItemKey, type Completeness } from '@/lib/pjb/completeness'
+import { completenessRowsOf, ITEM_LABEL, type ItemKey, type CompletenessRow } from '@/lib/pjb/completeness'
 import { normalizeBusiness } from '@/lib/pjb/constants'
 import { nameOf } from '../meeting/shared'
-import type { Project } from '@/lib/pjb/types'
 
 // 入力状況：案件ごとの「管理に必要な情報の入り具合」。不足は「判定不可」であって、正常ではない。
 // ここでは入力はしない（不足の項目から、入力する画面へ移動する）。
 
-type Row = { p: Project; pms: string[]; c: Completeness; phase: string | null }
+type Row = CompletenessRow
 
 export default function CompletenessPage() {
   const { projects, risks, autoBy, schedBy, updates, loading } = useMeetingData()
@@ -23,29 +22,7 @@ export default function CompletenessPage() {
   const [onlyMissing, setOnlyMissing] = useState(true)
   const [item, setItem] = useState<ItemKey | ''>('')
 
-  const rows: Row[] = useMemo(() => {
-    const cardBy = new Map(cards.map(c => [c.project.id, c]))
-    const lastPhase = new Map<string, string>()
-    for (const u of updates) if (!lastPhase.has(u.project_id) && u.phase) lastPhase.set(u.project_id, u.phase)
-    const openBy = new Map<string, typeof risks>()
-    for (const r of risks) if (!isClosedStatus(r.status)) openBy.set(r.project_id, [...(openBy.get(r.project_id) ?? []), r])
-    return projects
-      .filter(p => p.status === '進行中' && p.meeting_mode !== 'off')
-      .map(p => {
-        const card = cardBy.get(p.id)
-        const auto = autoBy.get(p.id)
-        const sch = schedBy.get(p.id)
-        const phase = auto?.phase ?? lastPhase.get(p.id) ?? null
-        const pms = card?.pmNames ?? (p.pm_name ? [p.pm_name] : [])
-        const c = completenessOf({
-          project: p, pmNames: pms, qaNames: card?.qaNames ?? [], designNames: card?.designNames ?? [],
-          totalBudget: card?.totalBudget ?? p.total_budget ?? 0,
-          openKnown: !!openDateOf(p, auto?.openWeek),
-          phase, roughCount: sch?.count ?? 0, hasFinal: sch?.hasFinal ?? false, openRisks: openBy.get(p.id) ?? [],
-        })
-        return { p, pms, c, phase }
-      })
-  }, [projects, cards, risks, autoBy, schedBy, updates])
+  const rows: Row[] = useMemo(() => completenessRowsOf({ projects, cards, risks, autoBy, schedBy, updates }), [projects, cards, risks, autoBy, schedBy, updates])
 
   const scoped = rows.filter(r => business === 'all' || normalizeBusiness(r.p.business) === business)
   const businesses = Array.from(new Set(rows.map(r => normalizeBusiness(r.p.business))))

@@ -52,6 +52,7 @@ export function NavIcon({ name }: { name: string }) {
     investors: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M17 5.5a3 3 0 0 1 0 5.8M21.5 20c0-2.6-1.4-4.5-3.5-5.5" /></>,
     risks: <><path d="M12 3l10 18H2z" /><path d="M12 10v5M12 18v.5" /></>,
     completeness: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 9l1.5 1.5L12 8M8 15l1.5 1.5L12 14M14 9.5h3M14 15.5h3" /></>,
+    alerts: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" /><path d="M13.7 20a2 2 0 0 1-3.4 0" /></>,
     history: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
     meeting: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1M9 11l2 2 4-4M9 17h6" /></>,
     home: <><path d="M3 11l9-8 9 8" /><path d="M5 10v10h14V10" /></>,

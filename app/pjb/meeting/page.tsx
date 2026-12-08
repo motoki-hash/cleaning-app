@@ -22,8 +22,8 @@ import MeetingView from './MeetingView'
 import ScheduleView from './ScheduleView'
 import { useScheduleOverview } from '@/lib/pjb/useScheduleOverview'
 import { useAllOrders } from '@/lib/pjb/useAllOrders'
-import { ganttRowOf } from '@/lib/pjb/ganttSummary'
-import { alertsOf, primaryAlerts, unknownAlerts } from '@/lib/pjb/alerts'
+import { alertsForAll } from '@/lib/pjb/controlAlerts'
+import { primaryAlerts, unknownAlerts } from '@/lib/pjb/alerts'
 import { BIZ_COLOR, nameOf, md, SEV_CLS, kindCls, todayYmd, type Row, type Budget } from './shared'
 
 const STATUS_CHIPS = ['進行中', '未着手', '保留', '完了'] as const
@@ -158,34 +158,20 @@ export default function MeetingPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [allRows, scopedProjects, statuses, hasOpenRisk])
 
-  // 自動検知（16種）：対象の進行中の案件ごとに判定。保存はしない
+  // 自動検知（16種）：対象の進行中の案件ごとに判定。保存はしない（判定は、ホームと同じ関数）
+  const alertMap = useMemo(() => alertsForAll({ projects, updates, risks, decisions, autoBy, cards, ov, ordersBy }), [projects, updates, risks, decisions, autoBy, cards, ov, ordersBy])
   const alertInfo = useMemo(() => {
-    const now2 = new Date(); const today2 = new Date(now2.getFullYear(), now2.getMonth(), now2.getDate())
     const autos: Array<{ project: Project; alert: ReturnType<typeof primaryAlerts>[number] }> = []
     let unknown = 0
-    if (ov.loading) return { autos, unknown }
     for (const r of targetRows) {
-      const p = r.p
-      const scheds = ov.scheds.get(p.id) ?? []
-      const gantt = ganttRowOf(p, scheds, ov.tasks.get(p.id) ?? [], ov.bars.get(p.id) ?? [], ov.baselines.get(p.id) ?? null, ov.actuals, ov.milestones.get(p.id) ?? [])
-      const card = cardBy.get(p.id)
-      const lastAt = [r.last?.created_at, ...(risksBy.get(p.id) ?? []).map(x => x.last_progress_at ?? x.created_at), ...decisions.filter(d => d.project_id === p.id).map(d => d.created_at)]
-        .filter((x): x is string => !!x).sort().slice(-1)[0] ?? null
-      const res = alertsOf({
-        today: today2, status: p.status, phaseIdx: phaseIndex(autoBy.get(p.id)?.phase ?? r.last?.phase),
-        openDate: r.open?.date ?? null, baselineOpen: r.baseline, actualOpen: p.actual_open_date ? parseYmd(p.actual_open_date) : null,
-        schedCount: scheds.length, hasFinal: scheds.some(x => x.is_final), gantt,
-        budgetGapRate: r.budget.gapRate, margin: r.budget.margin,
-        orders: ordersBy.get(p.id) ?? [], openRisks: risksBy.get(p.id) ?? [], decisions: decisions.filter(d => d.project_id === p.id),
-        lastActivityAt: lastAt, pmNames: card?.pmNames ?? (p.pm_name ? [p.pm_name] : []), pmNameField: p.pm_name ?? null,
-      })
-      for (const a of primaryAlerts(res)) autos.push({ project: p, alert: a })
+      const res = alertMap.get(r.p.id)
+      if (!res) continue
+      for (const a of primaryAlerts(res)) autos.push({ project: r.p, alert: a })
       unknown += unknownAlerts(res).length
     }
     autos.sort((a, b) => (a.alert.level === b.alert.level ? 0 : a.alert.level === 'high' ? -1 : 1))
     return { autos, unknown }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetRows, ov, ordersBy, cardBy, risksBy, decisions, autoBy])
+  }, [targetRows, alertMap])
 
   const { sections, hiddenEmpty } = useMemo(() => {
     let rows = onlyStale ? targetRows.filter(r => r.fresh !== 'fresh' && r.fresh !== 'na') : targetRows
