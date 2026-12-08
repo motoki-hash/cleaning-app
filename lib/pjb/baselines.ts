@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase'
-import type { ScheduleSet, ScheduleTask, ScheduleBar } from './types'
+import type { Project, ScheduleSet, ScheduleTask, ScheduleBar } from './types'
 
 // 基準計画（当初）の履歴。上書きはしない：新しい基準を入れるとき、前の基準に「終了」の日時を付けて、新しい行を足す。
 // パッチ040の前（テーブルがないとき）は、何もしないで { ok: false, missing: true } を返す。
@@ -8,6 +8,7 @@ export type Baseline = {
   snapshot: ScheduleSnapshot | null; label: string; note: string; set_by: string; set_at: string; superseded_at: string | null
 }
 export type ScheduleSnapshot = {
+  base_date: string | null   // 基準にした時点の、スケジュールの開始月（週番号を日付にする元。あとで変わっても、基準は動かさない）
   schedule: Pick<ScheduleSet, 'id' | 'name' | 'kind' | 'open_week' | 'open_label' | 'months'>
   tasks: Array<Pick<ScheduleTask, 'id' | 'category' | 'name' | 'sort_order'>>
   bars: Array<Pick<ScheduleBar, 'task_id' | 'start_week' | 'length_weeks' | 'start_date' | 'end_date' | 'label' | 'color'>>
@@ -35,9 +36,11 @@ export async function recordOpenBaseline(projectId: string, date: string | null,
 }
 
 // 版（スケジュール）を、基準計画として保存する。そのときの工程とバーをそのまま写す（あとで版を直しても、基準は変わらない）
-export async function recordScheduleBaseline(projectId: string, sched: ScheduleSet, tasks: ScheduleTask[], bars: ScheduleBar[], note: string, setBy = ''): Promise<BaselineResult> {
+export async function recordScheduleBaseline(project: Pick<Project, 'id' | 'schedule_base_date'>, sched: ScheduleSet, tasks: ScheduleTask[], bars: ScheduleBar[], note: string, setBy = ''): Promise<BaselineResult> {
   const ids = new Set(tasks.map(t => t.id))
+  const projectId = project.id
   const snapshot: ScheduleSnapshot = {
+    base_date: project.schedule_base_date ?? null,
     schedule: { id: sched.id, name: sched.name, kind: sched.kind, open_week: sched.open_week ?? null, open_label: sched.open_label ?? null, months: sched.months ?? null },
     tasks: tasks.map(t => ({ id: t.id, category: t.category, name: t.name, sort_order: t.sort_order })),
     bars: bars.filter(b => ids.has(b.task_id)).map(b => ({ task_id: b.task_id, start_week: b.start_week, length_weeks: b.length_weeks, start_date: b.start_date, end_date: b.end_date, label: b.label, color: b.color })),

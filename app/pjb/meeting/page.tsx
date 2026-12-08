@@ -19,6 +19,7 @@ import type { Project } from '@/lib/pjb/types'
 import RiskView from './RiskView'
 import RiskDrawer from './RiskDrawer'
 import MeetingView from './MeetingView'
+import ScheduleView from './ScheduleView'
 import { BIZ_COLOR, nameOf, md, SEV_CLS, kindCls, todayYmd, type Row, type Budget } from './shared'
 
 const STATUS_CHIPS = ['進行中', '未着手', '保留', '完了'] as const
@@ -391,11 +392,7 @@ export default function MeetingPage() {
           <MeetingView projects={projects} scopedIds={meetingIds} rows={allRows} risks={risks} riskCols={riskCols} phase3={phase3} meetings={meetings} decisions={decisions}
             onChanged={reload} onOpenRisk={id => { setOpenId(null); setNewRisk(null); setOpenRiskId(id) }} onOpenProject={id => { setOpenRiskId(null); setNewRisk(null); setOpenId(id) }} />
         )}
-        {view === 'schedule' && (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-[14px] text-slate-500">
-            工程管理（当初・最新・実績のガント、データ不整合）は、準備中です。
-          </div>
-        )}
+        {view === 'schedule' && <ScheduleView rows={targetRows} />}
 
         {view === 'progress' && (<>
         {!phase2 && !loading && (
