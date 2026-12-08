@@ -17,7 +17,8 @@ import {
 import type { Project } from '@/lib/pjb/types'
 import RiskView from './RiskView'
 import RiskDrawer from './RiskDrawer'
-import { BIZ_COLOR, nameOf, md, SEV_CLS, kindCls, todayYmd } from './shared'
+import MeetingView from './MeetingView'
+import { BIZ_COLOR, nameOf, md, SEV_CLS, kindCls, todayYmd, type Row, type Budget } from './shared'
 
 const STATUS_CHIPS = ['進行中', '未着手', '保留', '完了'] as const
 const HEALTH_CLS: Record<string, string> = {
@@ -35,16 +36,6 @@ const FRESH_CLS: Record<Freshness | 'na', string> = {
 type View = 'progress' | 'risk' | 'schedule' | 'meeting'
 const VIEWS: Array<[View, string]> = [['progress', '全体進捗'], ['risk', 'リスク管理'], ['schedule', '工程管理'], ['meeting', '会議モード']]
 
-// 予算の差：総予算との差（実行費用 − PJ総予算。プラス＝上振れ）と、BNS利益率（目標5%）。予実管理の画面と同じ計算
-type Budget = { gap: number | null; gapRate: number | null; margin: number | null }
-type Row = {
-  p: Project; last: StatusUpdate | null; fresh: Freshness | 'na'; open: ReturnType<typeof openDateOf>; level: 0 | 1 | 2 | 3
-  rc: number; pc: number; empty: boolean
-  baseline: Date | null; diff: number | null   // 当初OPEN日／最新の見込みとの差（日。プラス＝遅れ）
-  budget: Budget; budgetBad: boolean
-  top: Risk | null; moreRisks: number; nextAction: string
-  affectsOpen: boolean; overdue: boolean; major: boolean; decision: boolean
-}
 const SORTS = [['open', 'OPENが近い順'], ['risk', 'リスクが高い順'], ['delay', 'OPENの遅れが大きい順'], ['stale', '更新が古い順']] as const
 type SortKey = typeof SORTS[number][0]
 type Quick = '' | 'delay' | 'delayrisk' | 'major' | 'overdue' | 'decision' | 'budget'
@@ -54,7 +45,7 @@ const PHASE_SHORT = ['設計', '契約', '工事', '検査', 'OPEN']
 const signedK = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(Math.round(n / 1000)).toLocaleString('ja-JP')}千円`
 
 export default function MeetingPage() {
-  const { ready, riskCols, phase2, projects, updates, risks, autoBy, loading, reload } = useMeetingData()
+  const { ready, riskCols, phase2, phase3, meetings, decisions, projects, updates, risks, autoBy, loading, reload } = useMeetingData()
   const { cards } = useProjectCards(true)
   const [view, setView] = useState<View>('progress')
   const [openRiskId, setOpenRiskId] = useState<string | null>(null)
@@ -120,11 +111,14 @@ export default function MeetingPage() {
   const scopedProjects = useMemo(() => projects.filter(p =>
     (business === 'all' || normalizeBusiness(p.business) === business)
     && (pm === 'all' || (pm === '__none' ? !p.pm_name : p.pm_name === pm))), [projects, business, pm])
+  const scopedIds = useMemo(() => new Set(scopedProjects.map(p => p.id)), [scopedProjects])
+  // 会議モードで追う案件（「追わない」は除く）。完了した案件も、リスクが開いていれば含む
+  const meetingIds = useMemo(() => new Set(scopedProjects.filter(p => p.meeting_mode !== 'off').map(p => p.id)), [scopedProjects])
 
-  // 対象の案件の、一覧用の情報（すべての絞り込みの前）
-  const targetRows: Row[] = useMemo(() => {
+  // 全案件の、一覧用の情報（絞り込みの前。会議のスナップショットにも使う）
+  const allRows: Row[] = useMemo(() => {
     const today = todayYmd()
-    return scopedProjects.filter(p => inScope(p)).map(p => {
+    return projects.map(p => {
       const last = lastBy.get(p.id) ?? null
       const list = risksBy.get(p.id) ?? []
       const open = openDateOf(p, autoBy.get(p.id)?.openWeek)
@@ -150,7 +144,11 @@ export default function MeetingPage() {
       }
     })
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopedProjects, statuses, lastBy, autoBy, risksBy, cardBy, hasOpenRisk])
+  }, [projects, lastBy, autoBy, risksBy, cardBy])
+  // 対象の案件（上のバーの事業・担当で絞り、会議で追う案件だけ）
+  const targetRows = useMemo(() => allRows.filter(r => scopedIds.has(r.p.id) && inScope(r.p)),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [allRows, scopedProjects, statuses, hasOpenRisk])
 
   const { sections, hiddenEmpty } = useMemo(() => {
     let rows = onlyStale ? targetRows.filter(r => r.fresh !== 'fresh' && r.fresh !== 'na') : targetRows
@@ -386,9 +384,13 @@ export default function MeetingPage() {
         {view === 'risk' && (
           <RiskView projects={scopedProjects} risks={risks} cols={riskCols} onOpenRisk={id => { setOpenId(null); setNewRisk(null); setOpenRiskId(id) }} onNew={() => { setOpenId(null); setOpenRiskId(null); setNewRisk({}) }} />
         )}
-        {(view === 'schedule' || view === 'meeting') && (
+        {view === 'meeting' && (
+          <MeetingView projects={projects} scopedIds={meetingIds} rows={allRows} risks={risks} riskCols={riskCols} phase3={phase3} meetings={meetings} decisions={decisions}
+            onChanged={reload} onOpenRisk={id => { setOpenId(null); setNewRisk(null); setOpenRiskId(id) }} onOpenProject={id => { setOpenRiskId(null); setNewRisk(null); setOpenId(id) }} />
+        )}
+        {view === 'schedule' && (
           <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center text-[14px] text-slate-500">
-            {view === 'schedule' ? '工程管理（当初・最新・実績のガント、データ不整合）' : '会議モード（重大リスク・期限超過・前回からの悪化・決定事項の記録）'}は、準備中です。
+            工程管理（当初・最新・実績のガント、データ不整合）は、準備中です。
           </div>
         )}
 

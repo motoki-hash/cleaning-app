@@ -1,6 +1,18 @@
 import { periodLabelOf } from '@/lib/pjb/periods'
-import { isPendingKind } from '@/lib/pjb/meeting'
+import { isPendingKind, type Freshness, type Risk, type StatusUpdate, type openDateOf } from '@/lib/pjb/meeting'
 import type { Project } from '@/lib/pjb/types'
+
+// 全体進捗の1行ぶんの情報（会議モード・スナップショットでも使う）
+// 予算の差：総予算との差（実行費用 − PJ総予算。プラス＝上振れ）と、BNS利益率（目標5%）。予実管理の画面と同じ計算
+export type Budget = { gap: number | null; gapRate: number | null; margin: number | null }
+export type Row = {
+  p: Project; last: StatusUpdate | null; fresh: Freshness | 'na'; open: ReturnType<typeof openDateOf>; level: 0 | 1 | 2 | 3
+  rc: number; pc: number; empty: boolean
+  baseline: Date | null; diff: number | null   // 当初OPEN日／最新の見込みとの差（日。プラス＝遅れ）
+  budget: Budget; budgetBad: boolean
+  top: Risk | null; moreRisks: number; nextAction: string
+  affectsOpen: boolean; overdue: boolean; major: boolean; decision: boolean
+}
 
 export const BIZ_COLOR: Record<string, string> = { 'illi Stays & Hotels': '#008CE3', 'Kyo Residence': '#796EFF', 'Setup Office': '#059669' }
 export const nameOf = (p: Project) => `${p.name}${periodLabelOf(p) ? ` ${periodLabelOf(p)}` : ''}`

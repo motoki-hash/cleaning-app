@@ -39,6 +39,8 @@ export type Risk = {
   severity?: string; category?: string; current_state?: string; impact?: string; response_policy?: string; next_action?: string
   decision_needed?: string; decision_owner?: string; affects_open?: boolean; registered_on?: string | null; last_progress_at?: string | null
 }
+export type Meeting = { id: string; held_on: string; started_at: string; closed_at: string | null; started_by: string; note: string }   // snapshot は重いので、一覧では読まない
+export type Decision = { id: string; meeting_id: string | null; project_id: string | null; risk_id: string | null; decision: string; owner: string; due_date: string | null; done: boolean; done_at: string | null; author: string; created_at: string }
 export type RiskLog = { id: string; risk_id: string; logged_at: string; author: string; entry_type: string; body: string; before_value: string; after_value: string }
 
 export const phaseIndex = (p: string | null | undefined) => PHASES.indexOf((p ?? '') as Phase)
@@ -119,6 +121,9 @@ export type MeetingData = {
   ready: boolean            // false＝パッチ034がまだ
   riskCols: boolean         // false＝パッチ037がまだ（リスクの新しい項目・対応履歴）
   phase2: boolean           // false＝パッチ038がまだ（当初OPEN日・ネクストアクション）
+  phase3: boolean           // false＝パッチ039がまだ（会議・決定事項）
+  meetings: Meeting[]       // 新しい順（snapshotは含まない）
+  decisions: Decision[]     // 新しい順
   projects: Project[]
   updates: StatusUpdate[]   // 新しい順
   risks: Risk[]
@@ -126,11 +131,11 @@ export type MeetingData = {
 }
 
 export function useMeetingData() {
-  const [data, setData] = useState<MeetingData>({ ready: true, riskCols: false, phase2: false, projects: [], updates: [], risks: [], autoBy: new Map() })
+  const [data, setData] = useState<MeetingData>({ ready: true, riskCols: false, phase2: false, phase3: false, meetings: [], decisions: [], projects: [], updates: [], risks: [], autoBy: new Map() })
   const [loading, setLoading] = useState(true)
 
   const reload = useCallback(async () => {
-    const [p, u, r, sc, tk, br, colProbe, logProbe, baseProbe, nextProbe] = await Promise.all([
+    const [p, u, r, sc, tk, br, colProbe, logProbe, baseProbe, nextProbe, mt, dc] = await Promise.all([
       supabase.from('pjb_projects').select('*').order('name'),
       supabase.from('pjb_status_updates').select('*').order('created_at', { ascending: false }).limit(3000),
       supabase.from('pjb_risks').select('*').order('created_at', { ascending: false }).limit(3000),
@@ -141,6 +146,8 @@ export function useMeetingData() {
       supabase.from('pjb_risk_logs').select('id').limit(1),
       supabase.from('pjb_projects').select('baseline_open_date').limit(1),
       supabase.from('pjb_status_updates').select('next_action').limit(1),
+      supabase.from('pjb_meetings').select('id, held_on, started_at, closed_at, started_by, note').order('started_at', { ascending: false }).limit(80),
+      supabase.from('pjb_meeting_decisions').select('*').order('created_at', { ascending: false }).limit(1000),
     ])
     const ready = !u.error && !r.error
     const projects = (p.data || []) as Project[]
@@ -163,6 +170,9 @@ export function useMeetingData() {
       ready, projects, autoBy,
       riskCols: ready && !colProbe.error && !logProbe.error,
       phase2: ready && !baseProbe.error && !nextProbe.error,
+      phase3: !mt.error && !dc.error,
+      meetings: mt.error ? [] : (mt.data || []) as Meeting[],
+      decisions: dc.error ? [] : (dc.data || []) as Decision[],
       updates: ready ? (u.data || []) as StatusUpdate[] : [],
       risks: ready ? (r.data || []) as Risk[] : [],
     })
