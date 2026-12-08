@@ -138,10 +138,11 @@ export type MeetingData = {
   updates: StatusUpdate[]   // 新しい順
   risks: Risk[]
   autoBy: Map<string, AutoPhase>   // 案件ID → 確定スケジュールから自動で決めたフェーズ
+  schedBy: Map<string, { count: number; hasFinal: boolean }>   // 案件ID → 概算スケジュールの版の数と、確定の印の有無
 }
 
 export function useMeetingData() {
-  const [data, setData] = useState<MeetingData>({ ready: true, riskCols: false, phase2: false, phase3: false, meetings: [], decisions: [], projects: [], updates: [], risks: [], autoBy: new Map() })
+  const [data, setData] = useState<MeetingData>({ ready: true, riskCols: false, phase2: false, phase3: false, meetings: [], decisions: [], projects: [], updates: [], risks: [], autoBy: new Map(), schedBy: new Map() })
   const [loading, setLoading] = useState(true)
 
   const reload = useCallback(async () => {
@@ -164,16 +165,19 @@ export function useMeetingData() {
 
     // 確定した版（なければ、版が1つだけの案件は、その版）から、フェーズを自動で決める
     const autoBy = new Map<string, AutoPhase>()
+    const schedBy = new Map<string, { count: number; hasFinal: boolean }>()
     const scheds = (sc.data || []) as ScheduleSet[]
     const tasks = (tk.data || []) as SchedTask[]
     const bars = (br.data || []) as SchedBar[]
     for (const pr of projects) {
       const r2 = autoPhaseFor(pr, scheds.filter(x => x.project_id === pr.id), tasks.filter(t => t.project_id === pr.id), bars)
       if (r2) autoBy.set(pr.id, r2)
+      const mine = scheds.filter(x => x.project_id === pr.id)
+      schedBy.set(pr.id, { count: mine.length, hasFinal: mine.some(x => x.is_final) })
     }
 
     setData({
-      ready, projects, autoBy,
+      ready, projects, autoBy, schedBy,
       riskCols: ready && !colProbe.error && !logProbe.error,
       phase2: ready && !baseProbe.error && !nextProbe.error,
       phase3: !mt.error && !dc.error,

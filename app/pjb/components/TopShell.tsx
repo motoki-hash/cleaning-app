@@ -16,6 +16,7 @@ export const TOP_TABS = [
   { key: 'meeting', label: '全体会議', href: '/pjb/meeting', icon: 'meeting' },
   { key: 'fy', label: '年度の売上分析', href: '/pjb/fy', icon: 'fy' },
   { key: 'resources', label: 'リソース管理', href: '/pjb/resources', icon: 'resources' },
+  { key: 'completeness', label: '入力状況', href: '/pjb/completeness', icon: 'completeness' },
 ] as const
 
 export default function TopShell({ active, children }: { active: typeof TOP_TABS[number]['key']; children: React.ReactNode }) {
