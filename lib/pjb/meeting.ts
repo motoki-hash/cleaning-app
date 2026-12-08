@@ -114,6 +114,15 @@ export function autoPhaseOf(project: Project, sched: ScheduleSet, tasks: SchedTa
   }
   return { phase: PHASES[Math.min(level, 4)], openWeek }
 }
+// 案件の版（概算スケジュール）から、使う版を決めて自動フェーズを出す：確定した版。なければ、版が1つだけの案件はその版。
+// 版が複数で確定の印がなければ、どれも選ばない（null）
+export function autoPhaseFor(project: Project, mine: ScheduleSet[], tasks: SchedTask[], bars: SchedBar[], now: Date = new Date()): AutoPhase | null {
+  const final = mine.find(x => x.is_final)
+  const pick = final ?? (mine.length === 1 ? mine[0] : null)
+  if (!pick) return null
+  const r = autoPhaseOf(project, pick, tasks, bars, now)
+  return r ? { phase: r.phase, scheduleName: pick.name, viaOnly: !final, openWeek: r.openWeek } : null
+}
 export const daysUntil = (d: Date, now: Date = new Date()) => diffDays(new Date(now.getFullYear(), now.getMonth(), now.getDate()), d)
 export const fmtYmdJa = (d: Date) => `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
 export { addDays }
@@ -159,12 +168,8 @@ export function useMeetingData() {
     const tasks = (tk.data || []) as SchedTask[]
     const bars = (br.data || []) as SchedBar[]
     for (const pr of projects) {
-      const mine = scheds.filter(x => x.project_id === pr.id)
-      const final = mine.find(x => x.is_final)
-      const pick = final ?? (mine.length === 1 ? mine[0] : null)
-      if (!pick) continue
-      const r2 = autoPhaseOf(pr, pick, tasks.filter(t => t.project_id === pr.id), bars, new Date())
-      if (r2) autoBy.set(pr.id, { phase: r2.phase, scheduleName: pick.name, viaOnly: !final, openWeek: r2.openWeek })
+      const r2 = autoPhaseFor(pr, scheds.filter(x => x.project_id === pr.id), tasks.filter(t => t.project_id === pr.id), bars)
+      if (r2) autoBy.set(pr.id, r2)
     }
 
     setData({

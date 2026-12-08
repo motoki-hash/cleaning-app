@@ -25,11 +25,12 @@ const TABS = [
   { key: 'ffe', label: 'FFE・OSE発注リスト', href: '/ffe', group: '発注・支払' },
   { key: 'payments', label: '支払', href: '/payments', group: '発注・支払' },
   { key: 'investors', label: '投資家請求', href: '/investors', group: '請求' },
+  { key: 'risks', label: 'リスク・決定', href: '/risks', group: 'リスク' },
   { key: 'documents', label: '書類（見積書など）', href: '/documents', group: 'その他' },
   { key: 'history', label: '操作履歴', href: '/history', group: 'その他' },
 ] as const
 
-const NAV_GROUPS = ['全体', '予算', '工程', '発注・支払', '請求', 'その他'] as const
+const NAV_GROUPS = ['全体', '予算', '工程', '発注・支払', '請求', 'リスク', 'その他'] as const
 
 const STATUS_PILL: Record<ProjectStatus, string> = {
   '未着手': 'bg-slate-100 text-slate-600 border-slate-300',
@@ -49,6 +50,7 @@ export function NavIcon({ name }: { name: string }) {
     ffe: <><path d="M5 11V8a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v3" /><path d="M3 13a2 2 0 0 1 4 0v2h10v-2a2 2 0 0 1 4 0v5H3z" /><path d="M6 18v2M18 18v2" /></>,
     payments: <><rect x="3" y="6" width="18" height="12" rx="2" /><circle cx="12" cy="12" r="2.5" /></>,
     investors: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M17 5.5a3 3 0 0 1 0 5.8M21.5 20c0-2.6-1.4-4.5-3.5-5.5" /></>,
+    risks: <><path d="M12 3l10 18H2z" /><path d="M12 10v5M12 18v.5" /></>,
     history: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
     meeting: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1M9 11l2 2 4-4M9 17h6" /></>,
     home: <><path d="M3 11l9-8 9 8" /><path d="M5 10v10h14V10" /></>,

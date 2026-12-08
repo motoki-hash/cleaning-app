@@ -6,6 +6,7 @@ import Shell from '../components/Shell'
 import DeleteProjectModal from '../components/DeleteProjectModal'
 import ProjectInfoPanel from '../components/ProjectInfoPanel'
 import PjBudgetKpis from '../components/PjBudgetKpis'
+import ControlSummary from '../components/ControlSummary'
 import { KpiCard, AlertList, StatePill, SectionTitle, InlineNumber } from '../components/ui'
 import { supabase } from '@/lib/supabase'
 import { periodName, periodLabelOf } from '@/lib/pjb/periods'
@@ -44,6 +45,8 @@ export default function DashboardPage() {
   return (
     <Shell projectId={id} projectName={project.name} projectStatus={project.status} active="dashboard" onQuickAdded={reload}>
       <ProjectInfoPanel project={project} onChanged={reload} />
+
+      <ControlSummary project={project} />
 
       <SectionTitle>予算KPI <span className="text-[12px] font-normal text-slate-400 ml-1">金額はすべて税別</span></SectionTitle>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

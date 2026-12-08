@@ -260,7 +260,7 @@ export default function MeetingPage() {
       <Fragment key={p.id}>
         <tr onClick={() => setOpenId(p.id)} className={`${myRisks.length ? '' : 'border-b border-slate-100'} ${rowCls}`}>
           <td className={`border-l-4 ${LEVEL_BAR[level]} py-2.5 pr-3 ${inGroup ? 'pl-7' : 'pl-3'}`}>
-            <div className="font-medium text-slate-900 truncate max-w-[210px]" title={inGroup ? (periodLabelOf(p) || p.name) : nameOf(p)}>{inGroup ? (periodLabelOf(p) || p.name) : nameOf(p)}</div>
+            <a href={`/pjb/${p.id}`} onClick={e => e.stopPropagation()} className="block font-medium text-slate-900 truncate max-w-[210px] hover:text-blue-600 hover:underline" title={`${inGroup ? (periodLabelOf(p) || p.name) : nameOf(p)}（押すと、この案件のページを開きます）`}>{inGroup ? (periodLabelOf(p) || p.name) : nameOf(p)}</a>
             {sub && <div className="text-[12px] text-slate-400 truncate max-w-[210px]">{sub}</div>}
           </td>
           <td className="px-3 py-2.5">
@@ -611,6 +611,12 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
         <div className="flex-1">
           <div className="text-[16px] font-semibold text-slate-900 leading-tight">{nameOf(project)}</div>
           <div className="text-[12px] text-slate-500 mt-0.5">担当 {project.pm_name || '未設定'}　／　OPEN予定 {open ? `${open.approx ? '約 ' : ''}${fmtYmdJa(open.date)}` : '未設定'}</div>
+          <div className="flex gap-3 mt-1 text-[12.5px]">
+            <a href={`/pjb/${project.id}`} className="text-blue-600 hover:underline">案件ページ ›</a>
+            <a href={`/pjb/${project.id}/schedule`} className="text-blue-600 hover:underline">スケジュール ›</a>
+            <a href={`/pjb/${project.id}/budget`} className="text-blue-600 hover:underline">予実管理 ›</a>
+            <a href={`/pjb/${project.id}/risks`} className="text-blue-600 hover:underline">リスク・決定 ›</a>
+          </div>
         </div>
         <button onClick={onClose} className="px-2.5 py-1 rounded-lg border border-slate-200 text-[13px] text-slate-600 hover:bg-slate-50">閉じる（Esc）</button>
       </div>
