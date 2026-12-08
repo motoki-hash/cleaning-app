@@ -1,6 +1,8 @@
 'use client'
 
 import { periodName } from '@/lib/pjb/periods'
+import { useMeetingData } from '@/lib/pjb/meeting'
+import { phaseAgree, MEETING_PHASES_OF_RESOURCE } from '@/lib/pjb/phaseMap'
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
 import {
@@ -369,6 +371,8 @@ function Breakdown({ comp, sel, staff, settings, onClose }: { comp: Computed; se
 
 // 案件別ガント：月ごとに、その月でいちばん長いフェーズの色を塗る
 function Gantt({ projects, timelines, months }: { projects: ProjectRow[]; timelines: Map<string, Timeline>; months: Date[] }) {
+  const { autoBy } = useMeetingData()
+  const today = new Date()
   const dominant = (tl: Timeline, m: Date): Phase | null => {
     const dim = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate()
     const cnt: Partial<Record<Phase, number>> = {}
@@ -383,15 +387,24 @@ function Gantt({ projects, timelines, months }: { projects: ProjectRow[]; timeli
         <thead>
           <tr className="text-slate-500">
             <th className="sticky left-0 bg-white z-10 text-left font-medium px-2 py-1 min-w-[12rem]">案件</th>
+            <th className="text-left font-medium px-2 py-1 whitespace-nowrap" title="全体会議で使っている段階（確定した版）と、この表の今日の段階が合っているか">全体会議との照合</th>
             {months.map((m, i) => <th key={i} className="font-medium px-1 min-w-[2.6rem]">{m.getMonth() === 0 || i === 0 ? <span className="block text-[10px] text-slate-400 leading-none">{m.getFullYear()}</span> : null}{m.getMonth() + 1}月</th>)}
           </tr>
         </thead>
         <tbody>
           {projects.map(p => {
             const tl = timelines.get(p.id)!
+            const nowPh = phaseAt(tl, today)
+            const mtg = autoBy.get(p.id)?.phase ?? null
+            const agree = phaseAgree(nowPh, mtg)
             return (
               <tr key={p.id}>
                 <td className="sticky left-0 bg-white z-10 px-2 py-0.5 whitespace-nowrap max-w-[16rem] truncate"><Link href={`/pjb/${p.id}/schedule`} className="text-slate-800 hover:underline">{periodName(p.name, p.period_label)}</Link></td>
+                <td className="px-2 py-0.5 whitespace-nowrap text-[11.5px]" title={nowPh && mtg ? `この表：${PHASE_SHORT[nowPh]}（会議の${MEETING_PHASES_OF_RESOURCE[nowPh].join('・')}に相当）／全体会議：${mtg}` : ''}>
+                  {agree === null ? <span className="text-slate-400">判定不可</span>
+                    : agree ? <span className="text-slate-500">一致（{mtg}）</span>
+                    : <span className="text-rose-700">ずれ：この表は{PHASE_SHORT[nowPh!]}／会議は{mtg}</span>}
+                </td>
                 {tl.ok ? months.map((m, i) => {
                   const ph = dominant(tl, m)
                   return <td key={i} className="p-0"><div className={`h-5 rounded-sm ${ph ? PHASE_COLOR[ph] : ''}`} title={ph ? PHASE_SHORT[ph] : ''} /></td>
