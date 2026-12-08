@@ -30,7 +30,18 @@ const TABS = [
   { key: 'history', label: '操作履歴', href: '/history', group: 'その他' },
 ] as const
 
-const NAV_GROUPS = ['全体', '予算', '工程', '発注・支払', '請求', 'リスク', 'その他'] as const
+type TabKey = typeof TABS[number]['key']
+// 案件のメニュー（7項目）。関連する画面は1項目にまとめ、中に入ったら上のタブで切り替える。画面のURLは変えない
+const NAV: Array<{ key: string; label: string; icon: TabKey; members: TabKey[] }> = [
+  { key: 'overview', label: '概要', icon: 'dashboard', members: ['dashboard'] },
+  { key: 'budget', label: '予実・増減', icon: 'budget', members: ['budget', 'cost-ve'] },
+  { key: 'schedule', label: 'スケジュール', icon: 'schedule', members: ['schedule'] },
+  { key: 'orders', label: '発注・FFE', icon: 'orders', members: ['orders', 'ffe'] },
+  { key: 'payments', label: '支払・請求', icon: 'payments', members: ['payments', 'investors'] },
+  { key: 'risks', label: 'リスク・決定', icon: 'risks', members: ['risks'] },
+  { key: 'documents', label: '書類・履歴', icon: 'documents', members: ['documents', 'history'] },
+]
+const hrefOfTab = (k: TabKey) => TABS.find(t => t.key === k)?.href ?? ''
 
 const STATUS_PILL: Record<ProjectStatus, string> = {
   '未着手': 'bg-slate-100 text-slate-600 border-slate-300',
@@ -156,6 +167,7 @@ export default function Shell({
 
   const activeHref = TABS.find(t => t.key === active)?.href ?? ''
   const isAll = active === 'all'
+  const group = NAV.find(n => n.members.includes(active as TabKey))
 
   if (!checked) {
     return <div className="min-h-screen flex items-center justify-center text-sm text-slate-400">読み込み中…</div>
@@ -189,24 +201,19 @@ export default function Shell({
           <PeriodSwitcher projectId={projectId} pageHref={activeHref} isAll={isAll} variant="side" />
         </div>
         <nav className="flex-1 overflow-y-auto px-3 py-3">
-          {NAV_GROUPS.map(group => (
-            <div key={group} className="mb-4">
-              <div className="px-2 mb-1 text-[12px] font-medium text-emerald-100/50">{group}</div>
-              {TABS.filter(t => t.group === group).map(t => (
-                <Link
-                  key={t.key}
-                  href={`/pjb/${projectId}${t.href}`}
-                  className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[14px] transition-colors ${
-                    active === t.key
-                      ? 'bg-[#e2efe8] text-[#17382f] font-semibold'
-                      : 'text-emerald-50/90 hover:bg-white/10'
-                  }`}
-                >
-                  <NavIcon name={t.key} />
-                  {t.label}
-                </Link>
-              ))}
-            </div>
+          {NAV.map(n => (
+            <Link
+              key={n.key}
+              href={`/pjb/${projectId}${hrefOfTab(n.members[0])}`}
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[14px] transition-colors ${
+                n.members.includes(active as TabKey)
+                  ? 'bg-[#e2efe8] text-[#17382f] font-semibold'
+                  : 'text-emerald-50/90 hover:bg-white/10'
+              }`}
+            >
+              <NavIcon name={n.icon} />
+              {n.label}
+            </Link>
           ))}
         </nav>
         <div className="px-3 py-3 border-t border-white/10 flex gap-2">
@@ -236,24 +243,35 @@ export default function Shell({
         </div>
         <PeriodSwitcher projectId={projectId} pageHref={activeHref} isAll={isAll} variant="top" />
         <nav className="flex gap-1.5 px-3 pb-2 overflow-x-auto no-scrollbar">
-          {TABS.map(t => (
+          {NAV.map(n => (
             <Link
-              key={t.key}
-              href={`/pjb/${projectId}${t.href}`}
+              key={n.key}
+              href={`/pjb/${projectId}${hrefOfTab(n.members[0])}`}
               className={`text-[14px] px-3.5 py-2 rounded-full whitespace-nowrap border transition-colors ${
-                active === t.key
+                n.members.includes(active as TabKey)
                   ? 'bg-blue-600 text-white border-blue-600'
                   : 'bg-white text-slate-600 border-slate-200'
               }`}
             >
-              {t.label}
+              {n.label}
             </Link>
           ))}
         </nav>
       </header>
 
       <main className="lg:pl-60 print:!pl-0">
-        <div className={`${wide ? '' : 'max-w-[1240px]'} mx-auto px-3 sm:px-5 lg:px-8 pt-4 lg:pt-7 print:max-w-none print:px-0 print:pt-0`}>{children}</div>
+        <div className={`${wide ? '' : 'max-w-[1240px]'} mx-auto px-3 sm:px-5 lg:px-8 pt-4 lg:pt-7 print:max-w-none print:px-0 print:pt-0`}>
+          {group && group.members.length > 1 && (
+            <div className="print:hidden flex flex-wrap gap-x-1 mb-4 border-b border-slate-200">
+              {group.members.map(k => (
+                <Link key={k} href={`/pjb/${projectId}${hrefOfTab(k)}`} className={`px-4 py-2 text-[14px] -mb-px border-b-2 ${active === k ? 'border-slate-900 text-slate-900 font-semibold' : 'border-transparent text-slate-500 hover:text-slate-800'}`}>
+                  {TABS.find(t => t.key === k)?.label}
+                </Link>
+              ))}
+            </div>
+          )}
+          {children}
+        </div>
       </main>
 
       <button
