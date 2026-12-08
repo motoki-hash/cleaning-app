@@ -45,7 +45,8 @@ export function useProjectControl(project: Project | null): ProjectControl {
       fetchAll<Risk>(() => supabase.from('pjb_risks').select('*').eq('project_id', project.id).order('created_at', { ascending: false })),
       fetchAll<Decision>(() => supabase.from('pjb_meeting_decisions').select('*').eq('project_id', project.id).order('created_at', { ascending: false })),
       supabase.from('pjb_risks').select('severity').limit(1),
-      fetchAll<Order>(() => supabase.from('pjb_orders').select('id, project_id, status, order_amount, delivered_at, invoice_received, invoice_due_date, paid').eq('project_id', project.id)),
+      // 発注の日付の列（パッチ043）は実行前は無いので、列を指定せずに読む
+      fetchAll<Order>(() => supabase.from('pjb_orders').select('*').eq('project_id', project.id)),
       supabase.from('pjb_milestones').select('*').eq('project_id', project.id).order('sort_order'),
       supabase.from('pjb_task_actuals').select('task_id, actual_start, actual_end').eq('project_id', project.id),
       supabase.from('pjb_baselines').select('*').eq('project_id', project.id).eq('kind', 'schedule').is('superseded_at', null).limit(1),

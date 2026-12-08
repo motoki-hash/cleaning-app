@@ -50,6 +50,8 @@ const META: Record<AlertKey, { label: string; root: Root; rank: number }> = {
 }
 export const ALERT_LABEL = (k: AlertKey) => META[k].label
 
+const PRE_ORDER = new Set(['見積依頼中', '見積受領', '発注待ち'])
+
 export function alertsOf(c: AlertCtx): AlertResult[] {
   if (c.status !== '進行中') return []   // 進行中の案件だけを見る
   const t = c.today
@@ -83,8 +85,24 @@ export function alertsOf(c: AlertCtx): AlertResult[] {
   else c.margin < TARGET_MARGIN ? add('marginLow', 'alert', `利益率${(c.margin * 100).toFixed(1)}%（目標${TARGET_MARGIN * 100}%）`, c.margin < 0 ? 'high' : 'mid') : add('marginLow', 'ok', '')
 
   // 発注・支払
-  add('orderDue', 'unknown', '発注の必要日を入れる項目がまだない')
-  add('deliveryLate', 'unknown', '納品の予定日を入れる項目がまだない')
+  {
+    const ymd = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
+    const hasCol = c.orders.some(o => 'need_by' in o)
+    // 発注期限：まだ発注していない（見積依頼中・見積受領・発注待ち）のうち、必要日を過ぎたもの
+    const pre = c.orders.filter(o => PRE_ORDER.has(o.status))
+    if (c.orders.length === 0) add('orderDue', 'unknown', '発注の登録がない')
+    else if (!hasCol) add('orderDue', 'unknown', '発注の必要日の項目が、まだ使えない（SQLパッチ043が未実行）')
+    else if (pre.length === 0) add('orderDue', 'ok', '')
+    else if (!pre.some(o => o.need_by)) add('orderDue', 'unknown', `未発注${pre.length}件に、必要日が未入力`)
+    else { const n = pre.filter(o => o.need_by && o.need_by < ymd).length; n > 0 ? add('orderDue', 'alert', `発注の必要日を過ぎて、未発注：${n}件`, 'high') : add('orderDue', 'ok', '') }
+    // 納品遅延：発注済みで納品日がないもののうち、納品予定日を過ぎたもの
+    const wait = c.orders.filter(o => o.status === '発注済' && !o.delivered_at)
+    if (c.orders.length === 0) add('deliveryLate', 'unknown', '発注の登録がない')
+    else if (!hasCol) add('deliveryLate', 'unknown', '納品予定日の項目が、まだ使えない（SQLパッチ043が未実行）')
+    else if (wait.length === 0) add('deliveryLate', 'ok', '')
+    else if (!wait.some(o => o.delivery_due)) add('deliveryLate', 'unknown', `納品待ち${wait.length}件に、納品予定日が未入力`)
+    else { const n = wait.filter(o => o.delivery_due && o.delivery_due < ymd).length; n > 0 ? add('deliveryLate', 'alert', `納品予定日を過ぎて、未納品：${n}件`, 'high') : add('deliveryLate', 'ok', '') }
+  }
   {
     const delivered = c.orders.filter(o => o.delivered_at)
     if (delivered.length === 0) add('billingMissed', 'unknown', '納品日の入力がない')

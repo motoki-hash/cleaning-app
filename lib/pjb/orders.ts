@@ -95,3 +95,13 @@ export async function deleteOrder(order: Order, projectId: string, categoryName?
   })
   await logActivity({ projectId, action: 'delete', entityType: 'order', entityLabel: order.title, before: amt })
 }
+
+// 発注の日付（必要日・納品予定日・納品日）。パッチ043の列（need_by・delivery_due）は、実行前は更新できない
+export type OrderDateField = 'need_by' | 'delivery_due' | 'delivered_at'
+const DATE_LABEL: Record<OrderDateField, string> = { need_by: '発注の必要日', delivery_due: '納品予定日', delivered_at: '納品日' }
+export async function updateOrderDate(order: Order, field: OrderDateField, date: string | null, projectId: string): Promise<{ error?: string }> {
+  const { error } = await supabase.from('pjb_orders').update({ [field]: date, updated_at: new Date().toISOString() }).eq('id', order.id)
+  if (error) return { error: error.message }
+  await logActivity({ projectId, action: 'update', entityType: 'order', entityLabel: `${order.title} ${DATE_LABEL[field]}`, before: order[field] ?? null, after: date })
+  return {}
+}

@@ -7,7 +7,8 @@ import Shell from '../../components/Shell'
 import { SectionTitle, EmptyState, InlineAmount, InlineText, KpiCard } from '../../components/ui'
 import { useProjectData, findOrCreateVendor } from '@/lib/pjb/useProjectData'
 import { formatDate } from '@/lib/pjb/format'
-import { updateOrderStatus, markOrderPlaced, updateOrderAmount, updateOrderTitle, updateOrderVendor, updateOrderPaymentSchedule, markOrderPaid, deleteOrder as deleteOrderFn } from '@/lib/pjb/orders'
+import { updateOrderStatus, markOrderPlaced, updateOrderAmount, updateOrderTitle, updateOrderVendor, updateOrderPaymentSchedule, updateOrderDate, markOrderPaid, deleteOrder as deleteOrderFn } from '@/lib/pjb/orders'
+import type { OrderDateField } from '@/lib/pjb/orders'
 import { ORDER_STATUSES, type Order } from '@/lib/pjb/types'
 
 const STATUS_TONE: Record<string, string> = {
@@ -47,6 +48,11 @@ export default function OrdersPage() {
   const handleStatus = async (o: Order, status: string) => { await updateOrderStatus(o, status, id); reload() }
   const handleMarkPlaced = async (o: Order) => { await markOrderPlaced(o, id); reload() }
   const handlePaymentSchedule = async (o: Order, date: string) => { await updateOrderPaymentSchedule(o, date || null, id); reload() }
+  const handleDate = async (o: Order, field: OrderDateField, date: string) => {
+    const r = await updateOrderDate(o, field, date || null, id)
+    if (r.error) alert(`保存できませんでした：${r.error}`)
+    reload()
+  }
   const handleMarkPaid = async (o: Order) => { await markOrderPaid(o, id); reload() }
   const handleAmount = async (o: Order, amount: number) => { await updateOrderAmount(o, amount, id, catName(o.category_id)); reload() }
   const handleTitle = async (o: Order, title: string) => { await updateOrderTitle(o, title, id); reload() }
@@ -140,6 +146,17 @@ export default function OrdersPage() {
               </div>
               <div className="text-[12px] text-slate-400 flex items-center gap-3 flex-wrap">
                 {o.ordered_at && <span>発注日 {formatDate(o.ordered_at)}</span>}
+                {([['need_by', '発注の必要日', 'need_by' in o], ['delivery_due', '納品予定日', 'delivery_due' in o], ['delivered_at', '納品日', true]] as Array<[OrderDateField, string, boolean]>).filter(x => x[2]).map(([f, label]) => (
+                  <label key={f} className="flex items-center gap-1.5">
+                    <span>{label}</span>
+                    <input
+                      type="date"
+                      defaultValue={o[f] || ''}
+                      onBlur={e => { if (e.target.value !== (o[f] || '')) handleDate(o, f, e.target.value) }}
+                      className="border border-slate-200 rounded-md px-1.5 py-0.5 text-[12px]"
+                    />
+                  </label>
+                ))}
                 <label className="flex items-center gap-1.5">
                   <span>支払予定日</span>
                   <input

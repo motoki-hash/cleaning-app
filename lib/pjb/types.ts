@@ -160,6 +160,8 @@ export type Order = {
   estimated_at: string | null
   ordered_at: string | null
   delivered_at: string | null
+  need_by?: string | null        // 発注の必要日（パッチ043。実行前は列がない）
+  delivery_due?: string | null   // 納品の予定日（パッチ043）
   invoice_received: boolean
   invoice_received_at: string | null
   invoice_due_date: string | null
