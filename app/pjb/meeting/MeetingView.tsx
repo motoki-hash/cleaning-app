@@ -9,6 +9,7 @@ import {
 import type { Project } from '@/lib/pjb/types'
 import { nameOf, SEV_CLS, kindCls, todayYmd, daysSince, md, type Row } from './shared'
 import { buildSnapshot, worsenedSince, type Snapshot } from './snapshot'
+import { TARGET_MARGIN } from '@/lib/pjb/meeting'
 
 type Tone = 'bad' | 'warn' | 'violet' | 'plain' | 'good'
 const TONE_CLS: Record<Tone, string> = {
@@ -20,9 +21,10 @@ const TONE_CLS: Record<Tone, string> = {
 }
 const BAR_CLS: Record<Tone, string> = { bad: 'border-l-rose-500', warn: 'border-l-amber-400', violet: 'border-l-violet-400', plain: 'border-l-slate-300', good: 'border-l-emerald-400' }
 type Flag = { t: string; tone: Tone }
-type Item = { key: string; kind: 'risk' | 'project' | 'decision'; project: Project | null; risk: Risk | null; decision: Decision | null; text: string; flags: Flag[] }
+type Item = { key: string; kind: 'risk' | 'project' | 'decision'; project: Project | null; risk: Risk | null; decision: Decision | null; text: string; flags: Flag[]; next?: string }
 type Section = { id: string; title: string; note: string; tone: Tone; items: Item[] }
 
+const LIMIT = 8   // 区分ごとに、最初に出す件数
 const dt = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
 
 export default function MeetingView({ projects, scopedIds, rows, risks, riskCols, phase3, meetings, decisions, onChanged, onOpenRisk, onOpenProject }: {
@@ -35,6 +37,7 @@ export default function MeetingView({ projects, scopedIds, rows, risks, riskCols
   const [busy, setBusy] = useState(false)
   const [recording, setRecording] = useState<string | null>(null)   // 決定を記録しているアイテム（'new'＝案件を選んで追加）
   const [showDone, setShowDone] = useState(false)
+  const [expanded, setExpanded] = useState<Set<string>>(new Set())   // 件数が多い区分を、全部開いているもの
   useEffect(() => { try { const a = localStorage.getItem('pjb-meeting-author'); if (a) setAuthor(a) } catch { /* 読めなくても動く */ } }, [])
   const rememberAuthor = () => { try { if (author.trim()) localStorage.setItem('pjb-meeting-author', author.trim()) } catch { /* 保存できなくても動く */ } }
 
@@ -79,7 +82,29 @@ export default function MeetingView({ projects, scopedIds, rows, risks, riskCols
     const take = (list: Risk[]) => list.filter(r => !used.has(r.id)).sort(ord).map(r => { used.add(r.id); return r })
     const riskItem = (r: Risk): Item => ({ key: `r:${r.id}`, kind: 'risk', project: projectById.get(r.project_id) ?? null, risk: r, decision: null, text: r.title, flags: flagsOf(r) })
 
+    // 案件の行（開業遅延・予算など）は、最も優先の高い区分に1回だけ出す。理由のラベルは、その1行に全部つける
+    const usedP = new Set<string>()
+    const activeRows = scopedRows.filter(r => r.p.status !== '完了')
+    const projFlags = (r: Row): Flag[] => {
+      const f: Flag[] = []
+      if ((r.diff ?? 0) > 0) f.push({ t: `開業遅延 +${r.diff}日`, tone: 'bad' })
+      if ((r.budget.gapRate ?? 0) > 0.01) f.push({ t: `予算超過 +${((r.budget.gapRate ?? 0) * 100).toFixed(1)}%`, tone: 'bad' })
+      if (r.budget.margin !== null && r.budget.margin < TARGET_MARGIN) f.push({ t: `利益率 ${(r.budget.margin * 100).toFixed(1)}%`, tone: 'bad' })
+      if (r.last?.health === '遅れ') f.push({ t: '状態：遅れ', tone: 'bad' })
+      else if (r.last?.health === '注意') f.push({ t: '状態：注意', tone: 'warn' })
+      if (!r.open) f.push({ t: 'OPEN見込みなし', tone: 'plain' })
+      if (r.fresh === 'none') f.push({ t: '更新なし', tone: 'plain' })
+      else if (r.fresh === 'due' || r.fresh === 'stale') f.push({ t: '今週未更新', tone: 'plain' })
+      return f
+    }
+    const projItem = (r: Row): Item => ({ key: `p:${r.p.id}`, kind: 'project', project: r.p, risk: null, decision: null, text: r.last?.body || r.nextAction || '', next: r.nextAction, flags: projFlags(r) })
+    const takeP = (list: Row[]) => list.filter(r => !usedP.has(r.p.id)).map(r => { usedP.add(r.p.id); return projItem(r) })
+
     const major = take(open.filter(riskIsMajor)).map(riskItem)
+    const delayItems = takeP(activeRows.filter(r => (r.diff ?? 0) > 0).sort((a, b) => (b.diff ?? 0) - (a.diff ?? 0)))
+    const delayRiskItems = take(open.filter(r => !!r.affects_open)).map(riskItem)
+    const budgetItems = takeP(activeRows.filter(r => (r.budget.gapRate ?? 0) > 0.01).sort((a, b) => (b.budget.gapRate ?? 0) - (a.budget.gapRate ?? 0)))
+    const marginItems = takeP(activeRows.filter(r => r.budget.margin !== null && r.budget.margin < TARGET_MARGIN).sort((a, b) => (a.budget.margin ?? 0) - (b.budget.margin ?? 0)))
     // 期限が過ぎた決定事項も、ここに出す
     const overdueDecisions: Item[] = decisions
       .filter(d => !d.done && !!d.due_date && d.due_date < today && (!d.project_id || scopedIds.has(d.project_id)))
@@ -87,28 +112,55 @@ export default function MeetingView({ projects, scopedIds, rows, risks, riskCols
     const overdue = [...take(open.filter(r => riskIsOverdue(r, today))).map(riskItem), ...overdueDecisions]
     const worseItems: Item[] = [
       ...take(open.filter(r => worse.risk.has(r.id))).map(riskItem),
-      ...scopedRows.filter(r => worse.project.has(r.p.id)).map(r => ({
+      ...scopedRows.filter(r => worse.project.has(r.p.id) && !usedP.has(r.p.id)).map(r => { usedP.add(r.p.id); return {
         key: `p:${r.p.id}`, kind: 'project' as const, project: r.p, risk: null, decision: null,
         text: (worse.project.get(r.p.id) ?? []).join('／'), flags: [{ t: '案件の状態', tone: 'warn' as Tone }],
-      })),
+      } }),
     ]
     const stale = take(open.filter(r => staleOf(r) >= STALE_DAYS)).map(riskItem)
     const decision = take(open.filter(riskNeedsDecision)).map(riskItem)
     const fresh = take(open.filter(isNew)).map(riskItem)
+    // データ未入力・未更新：OPEN見込みがない、または今週の更新がない案件（上の区分に出た案件は除く）
+    const dataItems = takeP(activeRows.filter(r => !r.open || r.fresh === 'none' || r.fresh === 'due' || r.fresh === 'stale'))
     const resolved = scopedRisks.filter(r => isClosedStatus(r.status) && !!r.resolved_at && new Date(r.resolved_at) > since).sort((a, b) => (b.resolved_at ?? '').localeCompare(a.resolved_at ?? ''))
       .map((r): Item => ({ key: `r:${r.id}`, kind: 'risk', project: projectById.get(r.project_id) ?? null, risk: r, decision: null, text: r.title, flags: [{ t: `解決 ${md(r.resolved_at!)}`, tone: 'good' }] }))
 
     return [
       { id: 'major', title: '重大リスク（S・A）', note: '未解決の、重要度がS・Aのもの', tone: 'bad' as Tone, items: major },
+      { id: 'delay', title: '開業遅延', note: '最新のOPEN見込みが、当初のOPEN日より後ろの案件', tone: 'bad' as Tone, items: delayItems },
+      { id: 'delayrisk', title: '開業遅延リスク', note: '開業に影響するリスク（未解決）', tone: 'bad' as Tone, items: delayRiskItems },
+      { id: 'budget', title: '予算超過', note: '実行費用が、PJ総予算を1%超えて上振れしている案件', tone: 'bad' as Tone, items: budgetItems },
+      { id: 'margin', title: `利益率が目標（${TARGET_MARGIN * 100}%）未満`, note: 'BNS利益率が目標に届いていない案件', tone: 'warn' as Tone, items: marginItems },
       { id: 'overdue', title: '期限超過', note: '期限を過ぎたリスクと、決定事項', tone: 'bad' as Tone, items: overdue },
       { id: 'worse', title: '前回会議から悪化', note: snap ? '重要度・期限・開業影響、案件の状態・OPEN見込み・予算が、前回より悪くなったもの' : '前回の会議のスナップショットがないため、まだ出せません', tone: 'warn' as Tone, items: worseItems },
       { id: 'stale', title: `${STALE_DAYS}日以上、進展のないもの`, note: '履歴の追記・内容の変更が、長い間ないリスク', tone: 'warn' as Tone, items: stale },
       { id: 'decision', title: '判断が必要な事項', note: 'GM・経営陣などの判断を待っているもの', tone: 'violet' as Tone, items: decision },
       { id: 'new', title: '新規', note: '前回の会議のあとに登録されたもの', tone: 'plain' as Tone, items: fresh },
+      { id: 'data', title: 'データ未入力・未更新', note: 'OPEN見込みがない、または今週の更新がない案件（上の区分に出た案件は除く）', tone: 'plain' as Tone, items: dataItems },
       { id: 'resolved', title: '解決済み', note: '前回の会議のあとに解決・クローズしたもの', tone: 'good' as Tone, items: resolved },
     ].filter(s => s.items.length > 0)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [risks, rows, scopedIds, decisions, snap, projectById, since.getTime(), today])
+
+  // 前回の会議で決めたことの、その後（自動で確認する）：完了・期限超過・未完了、関連するリスクが解決していれば「完了にできる」
+  const check = useMemo(() => {
+    const inScope = (d: Decision) => !d.project_id || scopedIds.has(d.project_id)
+    const riskBy = new Map(risks.map(r => [r.id, r]))
+    const prev = baseMeeting ? decisions.filter(d => d.meeting_id === baseMeeting.id && inScope(d)) : []
+    const older = decisions.filter(d => !d.done && inScope(d) && d.meeting_id !== baseMeeting?.id && d.meeting_id !== active?.id)
+    const rows = [...prev.map(d => ({ d, group: 'prev' as const })), ...older.map(d => ({ d, group: 'older' as const }))].map(({ d, group }) => {
+      const state: 'done' | 'overdue' | 'open' = d.done ? 'done' : d.due_date && d.due_date < today ? 'overdue' : 'open'
+      const rk = d.risk_id ? riskBy.get(d.risk_id) : undefined
+      const riskClosed = !!rk && isClosedStatus(rk.status)
+      return { d, group, state, rk, riskClosed, canClose: !d.done && riskClosed }
+    })
+    return {
+      rows, prevN: prev.length,
+      done: rows.filter(r => r.group === 'prev' && r.state === 'done').length,
+      open: rows.filter(r => r.state === 'open').length, overdue: rows.filter(r => r.state === 'overdue').length, canClose: rows.filter(r => r.canClose).length,
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [decisions, risks, scopedIds, baseMeeting?.id, active?.id, today])
 
   const openDecisions = decisions.filter(d => !d.done && (!d.project_id || scopedIds.has(d.project_id)))
   const thisMeeting = active ? decisions.filter(d => d.meeting_id === active.id).length : 0
@@ -186,6 +238,44 @@ export default function MeetingView({ projects, scopedIds, rows, risks, riskCols
           : <>まだ終了した会議がないため、「新規」「解決済み」は、今週の区切り（{dt(since.toISOString())}）以降で見ています。「悪化」は、最初の会議を終えて、スナップショットが保存されてから出ます。</>}
       </div>
 
+      {check.rows.length > 0 && (
+        <section className="mb-4 bg-white rounded-xl border border-slate-200 border-l-4 border-l-sky-400 overflow-x-auto">
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 pt-3 pb-2">
+            <h2 className="text-[15px] font-semibold text-slate-900">前回の決定事項の、その後</h2>
+            {baseMeeting && <span className="text-[13px] tabular-nums text-slate-700">前回（{md(baseMeeting.held_on)}）の決定 {check.prevN}件のうち、完了 {check.done}件</span>}
+            <span className="text-[13px] tabular-nums text-slate-700">未完了 {check.open}件</span>
+            <span className={`text-[13px] tabular-nums ${check.overdue ? 'text-rose-600 font-medium' : 'text-slate-400'}`}>期限超過 {check.overdue}件</span>
+            {check.canClose > 0 && <span className="text-[13px] tabular-nums text-emerald-700">関連リスクが解決済み {check.canClose}件（完了にできます）</span>}
+            <span className="text-[12px] text-slate-400">自動で確認しています</span>
+          </div>
+          <table className="w-full text-[13px] min-w-[1000px]">
+            <tbody>
+              {check.rows.map(({ d, group, state, rk, canClose }) => {
+                const p = d.project_id ? projectById.get(d.project_id) : null
+                const m = meetings.find(x => x.id === d.meeting_id)
+                return (
+                  <tr key={d.id} className={`border-t border-slate-100 align-top ${state === 'done' ? 'text-slate-400' : ''}`}>
+                    <td className="pl-4 pr-3 py-2.5 w-24">
+                      <span className={`inline-block px-1.5 py-0.5 rounded border text-[11.5px] ${state === 'done' ? TONE_CLS.good : state === 'overdue' ? TONE_CLS.bad : TONE_CLS.plain}`}>{state === 'done' ? '完了' : state === 'overdue' ? '期限超過' : '未完了'}</span>
+                    </td>
+                    <td className="px-3 py-2.5"><div className={`whitespace-pre-wrap leading-snug ${state === 'done' ? 'line-through' : 'text-slate-900'}`}>{d.decision}</div>
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {group === 'older' && <span className={`inline-block px-1.5 py-0.5 rounded border text-[11px] ${TONE_CLS.plain}`}>{m ? `${md(m.held_on)}の会議` : md(d.created_at)}の決定</span>}
+                        {rk && <span className={`inline-block px-1.5 py-0.5 rounded border text-[11px] ${canClose ? TONE_CLS.good : TONE_CLS.plain}`}>{canClose ? `関連リスクは${rk.status}` : `関連リスク：${rk.status}`}</span>}
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 w-[210px]"><div className="truncate max-w-[210px]" title={p ? nameOf(p) : ''}>{p ? nameOf(p) : ''}</div></td>
+                    <td className="px-3 py-2.5 w-24">{d.owner}</td>
+                    <td className={`px-3 py-2.5 w-20 tabular-nums ${state === 'overdue' ? 'text-rose-600 font-medium' : ''}`}>{d.due_date ? d.due_date.slice(5).replace('-', '/') : ''}</td>
+                    <td className="px-3 py-2.5 w-[130px] text-right pr-4"><button onClick={() => toggleDone(d)} className={`px-2.5 py-1 rounded-lg border text-[12.5px] bg-white ${canClose ? 'border-emerald-300 text-emerald-700' : 'border-slate-300 text-slate-700 hover:bg-slate-50'}`}>{d.done ? '未完了に戻す' : '完了にする'}</button></td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </section>
+      )}
+
       {sections.length === 0 && (
         <div className="rounded-xl border border-slate-200 bg-white px-6 py-10 text-center text-[14px] text-slate-500">いま、優先して話す事項はありません。</div>
       )}
@@ -200,7 +290,7 @@ export default function MeetingView({ projects, scopedIds, rows, risks, riskCols
             </div>
             <table className="w-full text-[13px] min-w-[1100px]">
               <tbody>
-                {sec.items.map(it => {
+                {(expanded.has(sec.id) ? sec.items : sec.items.slice(0, LIMIT)).map(it => {
                   const r = it.risk
                   const p = it.project
                   const od = r ? riskIsOverdue(r, today) : !!it.decision?.due_date && it.decision.due_date < today
@@ -224,7 +314,7 @@ export default function MeetingView({ projects, scopedIds, rows, risks, riskCols
                         </td>
                         <td className="px-3 py-2.5 w-24 text-slate-700">{owner}</td>
                         <td className={`px-3 py-2.5 w-20 tabular-nums ${od ? 'text-rose-600 font-medium' : 'text-slate-600'}`}>{due ? due.slice(5).replace('-', '/') : ''}</td>
-                        <td className="px-3 py-2.5 w-[240px] text-slate-600"><div className="line-clamp-2" title={r?.next_action}>{r?.next_action}</div></td>
+                        <td className="px-3 py-2.5 w-[240px] text-slate-600"><div className="line-clamp-2" title={r?.next_action ?? it.next}>{r?.next_action ?? it.next}</div></td>
                         <td className="px-3 py-2.5 w-[120px] text-right" onClick={e => e.stopPropagation()}>
                           {it.kind === 'decision' && it.decision
                             ? <button onClick={() => toggleDone(it.decision!)} className="px-2.5 py-1 rounded-lg border border-emerald-300 text-emerald-700 text-[12.5px] bg-white">完了にする</button>
@@ -245,6 +335,11 @@ export default function MeetingView({ projects, scopedIds, rows, risks, riskCols
                 })}
               </tbody>
             </table>
+            {sec.items.length > LIMIT && (
+              <button onClick={() => setExpanded(prev => { const n = new Set(prev); if (n.has(sec.id)) n.delete(sec.id); else n.add(sec.id); return n })} className="w-full py-2 text-[12.5px] text-slate-500 hover:bg-slate-50 border-t border-slate-100">
+                {expanded.has(sec.id) ? '先頭の8件だけにする' : `ほか ${sec.items.length - LIMIT}件を表示`}
+              </button>
+            )}
           </section>
         ))}
       </div>
