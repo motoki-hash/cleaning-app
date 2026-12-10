@@ -47,7 +47,16 @@ function findAmounts(lines: string[]): AmountCandidate[] {
     // 見出しのあとに続く数字（同じ行）。なければ、次の行の最初の数字
     const idx = line.search(strong ? STRONG : WEAK)
     let vals = amountsIn(line.slice(idx))
-    if (vals.length === 0 && lines[i + 1]) vals = amountsIn(lines[i + 1]).slice(0, 1)
+    if (vals.length === 0 && lines[i + 1]) {
+      const next = amountsIn(lines[i + 1])
+      // 見出しが「税抜計 消費税 合計金額」のように横に並び、次の行に数字が並ぶ表は、見出しの位置に合わせて数字を選ぶ
+      // （先頭の数字は税抜のことが多いので、そのまま取ると、税抜の金額を合計として読んでしまう）
+      const cols = line.split(' ').filter(Boolean)
+      const at = cols.findIndex(c => (strong ? STRONG : WEAK).test(c))
+      if (cols.length >= 2 && next.length === cols.length && at >= 0) vals = [next[at]]
+      else if (cols.length >= 2 && next.length > 1 && at === cols.length - 1) vals = [next[next.length - 1]]
+      else vals = next.slice(0, 1)
+    }
     if (vals.length === 0) return
     const label = line.slice(idx, idx + 14).trim()
     // 同じ行に複数ある場合（小計・税・合計が並ぶ表）は、いちばん大きいものが合計

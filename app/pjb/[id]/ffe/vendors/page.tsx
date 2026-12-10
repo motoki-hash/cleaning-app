@@ -246,6 +246,15 @@ function VendorDetail({ row, invReady, fileReady, known: _known, onVendor, onAdd
 
   const reset = () => { setF(EMPTY_FORM); setFile(null); setParsed(null); setNotes([]) }
 
+  // 入力した金額と、PDFから読み取った金額の差（読み取りが外れたとき・手で直したときに、気づけるように）
+  const typed = Number(f.amount.replace(/[,\s¥￥円]/g, ''))
+  const readAmt = parsed && parsed.textLength >= 20 ? parsed.amount : null
+  const typedDiff = readAmt != null && f.amount.trim() !== '' && isFinite(typed) ? typed - readAmt : null
+  // 「合計」が複数あって、どれも税込の合計とは言い切れないとき（レシートが何枚もまとまったPDFなど）は、全部足した金額も候補にする
+  const sumAll = parsed && parsed.amountCandidates.length > 1 && !parsed.amountCandidates.some(c => c.strong) ? parsed.amountCandidates.reduce((a, c) => a + c.value, 0) : null
+  // 請求書の合計が、FFEの「税別」の合計と一致しているとき＝請求書の金額を、税抜で入れている疑い
+  const exclSuspect = row.invoices.length > 0 && row.total.incl !== row.total.excl && Math.abs(row.invoiceTotal - row.total.excl) <= 1
+
   // PDFを選んだら、文字を読み取って、番号・日付・金額を入力欄に入れる（登録の前に、必ず確認してもらう）
   const pick = async (fl: File | undefined | null) => {
     if (!fl) return
@@ -364,8 +373,19 @@ function VendorDetail({ row, invReady, fileReady, known: _known, onVendor, onAdd
                       <button key={c.value} type="button" onClick={() => setF(cur => ({ ...cur, amount: String(c.value) }))}
                         className={`ml-1 px-1.5 py-0.5 rounded border text-[12px] ${String(c.value) === f.amount.replace(/[,\s]/g, '') ? 'bg-blue-50 border-blue-300 text-blue-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}`}
                         title={c.label}>{formatYen(c.value)}</button>
-                    ))}</span>
+                    ))}
+                    {sumAll != null && (
+                      <button type="button" onClick={() => setF(cur => ({ ...cur, amount: String(sumAll) }))}
+                        className={`ml-1 px-1.5 py-0.5 rounded border text-[12px] ${String(sumAll) === f.amount.replace(/[,\s]/g, '') ? 'bg-blue-50 border-blue-300 text-blue-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}`}
+                        title="見つかった「合計」を、すべて足した金額（レシートが何枚もまとまったPDF向け）">全部足す {formatYen(sumAll)}</button>
+                    )}</span>
                   )}
+                  {typedDiff !== null && typedDiff !== 0 && (
+                    <span className="ml-2 text-amber-800">PDFの読み取り {formatYen(readAmt as number)}、入力 {formatYen(typed)}、差 <b>{signed(typedDiff)}</b>
+                      {Math.abs(typed - Math.round((readAmt as number) * 1.1)) <= 1 && '（読み取りの金額×1.1。税抜を税込に直した金額です）'}
+                      {Math.abs(typed * 1.1 - (readAmt as number)) <= 1.1 && '（読み取りの金額÷1.1。税込を税抜に直した金額です）'}</span>
+                  )}
+                  {typedDiff === 0 && <span className="ml-2 text-emerald-700">入力は、PDFの読み取りと同じ金額です</span>}
                 </div>
               )}
 
@@ -377,6 +397,11 @@ function VendorDetail({ row, invReady, fileReady, known: _known, onVendor, onAdd
                 <button disabled={busy || reading || !f.amount.trim()} onClick={async () => { setBusy(true); const ok = await onAdd(row.name, f, file); setBusy(false); if (ok) reset() }}
                   className="px-3 py-1.5 rounded-md bg-blue-600 text-white text-[13px] font-medium disabled:opacity-40">{busy ? '保存中…' : file ? '請求書を追加（PDFも保存）' : '請求書を追加'}</button>
               </div>
+              {exclSuspect && (
+                <p className="mt-2 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[12.5px] text-amber-900">
+                  請求書の合計 {formatYen(row.invoiceTotal)} が、FFEの<b>税別</b>の合計 {formatYen(row.total.excl)} と一致しています。請求書の金額が、税抜になっていませんか？ 税込にすると {formatYen(Math.round(row.invoiceTotal * 1.1))} です。
+                </p>
+              )}
               {row.diff !== null && row.diff !== 0 && (
                 <p className="mt-2 text-[12.5px] text-slate-600">請求書の合計 {formatYen(row.invoiceTotal)} − FFEの合計 {formatYen(row.total.incl)} ＝ <b className={row.diff > 0 ? 'text-rose-700' : 'text-amber-700'}>{signed(row.diff)}</b>
                   {row.diff > 0 ? '（請求のほうが多い。単価・数量の違い、送料などを確認してください）' : '（請求のほうが少ない。まだ請求書が届いていない分がないか確認してください）'}</p>
