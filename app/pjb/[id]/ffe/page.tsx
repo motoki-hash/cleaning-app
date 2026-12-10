@@ -863,6 +863,7 @@ export default function FfePage() {
             </button>
           )}
           <button onClick={() => setDialog('reflect')} className="text-[13.5px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">予実管理へ反映</button>
+          <Link href={`/pjb/${id}/ffe/vendors`} className="text-[13.5px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">購入先別・請求書の突合</Link>
           <Link href={`/pjb/${id}/ffe/deliverables`} className="text-[13.5px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">納品物一覧（PDF）</Link>
           <button onClick={exportCsv} className="text-[13.5px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">CSV出力</button>
           <button onClick={() => window.print()} className="text-[13.5px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">印刷／PDF</button>
