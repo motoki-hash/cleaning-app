@@ -63,7 +63,7 @@ const COLS_ALL: Array<{ k: string; label: string; w: number }> = [
   { k: 'spec', label: '規格・カラー', w: 160 }, { k: 'vendor', label: '購入先', w: 116 }, { k: 'note', label: '備考', w: 180 }, { k: 'url', label: 'URL', w: 160 }, { k: 'cat', label: 'URL確認日', w: 132 },
   { k: 'staff', label: '社内発注担当', w: 96 }, { k: 'ordered_at', label: '発注日', w: 132 }, { k: 'want', label: '希望納品日', w: 132 }, { k: 'fixed', label: '確定納品日', w: 132 },
   { k: 'done', label: '完了', w: 52 }, { k: 'pay_method', label: '支払い方法', w: 108 }, { k: 'pay_month', label: '支払月', w: 90 },
-  { k: 'ship_to', label: '商品発送先', w: 128 }, { k: 'invoice_set', label: '請求書セット名', w: 128 }, { k: 'investor', label: '投資家向け', w: 112 }, { k: 'detail', label: '', w: 92 },
+  { k: 'ship_to', label: '商品発送先', w: 128 }, { k: 'investor', label: '投資家向け', w: 112 }, { k: 'detail', label: '', w: 92 },
 ]
 
 // 作業の場面ごとに出す列（「すべての列」は全部）
@@ -71,7 +71,7 @@ type Preset = 'order' | 'delivery' | 'pay' | 'all'
 const PRESETS: Array<{ k: Preset; label: string; keys: string[] | null }> = [
   { k: 'order', label: '発注作業', keys: ['no', 'name', 'room', 'status', 'orderer', 'qty', 'unit', 'incl', 'vendor', 'url', 'detail'] },
   { k: 'delivery', label: '納品管理', keys: ['no', 'name', 'room', 'status', 'qty', 'ordered_at', 'want', 'fixed', 'ship_to', 'done', 'detail'] },
-  { k: 'pay', label: '支払', keys: ['no', 'name', 'status', 'incl', 'pay_method', 'pay_month', 'invoice_set', 'done', 'detail'] },
+  { k: 'pay', label: '支払', keys: ['no', 'name', 'status', 'incl', 'pay_method', 'pay_month', 'done', 'detail'] },
   { k: 'all', label: 'すべての列', keys: null },
 ]
 
@@ -301,7 +301,6 @@ function DetailPanel({ item: it, warns, hasCheck, hasRoom, hasMaker, hasImg, img
         <Group title="支払">
           <Field label="支払い方法" need={m('pay_method')}><Txt value={it.pay_method} list="ffe-pay" onCommit={v => patch({ pay_method: v })} className={PIN} /></Field>
           <Field label="支払月" need={m('pay_month')}><Txt value={it.pay_month} onCommit={v => patch({ pay_month: v })} className={PIN} /></Field>
-          <Field label="請求書セット名"><Txt value={it.invoice_set} onCommit={v => patch({ invoice_set: v })} className={PIN} /></Field>
         </Group>
 
         <div className="mt-5">
@@ -688,7 +687,6 @@ export default function FfePage() {
       case 'maker': return <td key={k} className={base}><Txt value={it.maker ?? ''} list="ffe-maker" onCommit={v => patch(it.id, { maker: v.trim() })} /></td>
       case 'model_no': return <td key={k} className={base}><Txt value={it.model_no ?? ''} onCommit={v => patch(it.id, { model_no: v.trim() })} /></td>
       case 'ship_to': return <td key={k} className={base}><Txt value={it.ship_to} list="ffe-ship" onCommit={v => patch(it.id, { ship_to: v })} /></td>
-      case 'invoice_set': return <td key={k} className={base}><Txt value={it.invoice_set} onCommit={v => patch(it.id, { invoice_set: v })} /></td>
       case 'investor':
         return (
           <td key={k} className={`${base} px-1`}>
