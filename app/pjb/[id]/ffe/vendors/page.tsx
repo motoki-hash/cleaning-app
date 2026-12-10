@@ -58,7 +58,7 @@ export default function FfeVendorsPage() {
   useEffect(() => { load() }, [load])
 
   const rows = useMemo(() => groupByVendor(items, invoices), [items, invoices])
-  const knownVendors = useMemo(() => rows.filter(r => r.key !== UNDECIDED_KEY && r.items.length > 0).map(r => r.name), [rows])
+  const knownVendors = useMemo(() => rows.filter(r => r.key !== UNDECIDED_KEY && !r.proxy && r.items.length > 0).map(r => r.name), [rows])
 
   const sum = useMemo(() => {
     const decided = rows.filter(r => r.key !== UNDECIDED_KEY)
@@ -195,6 +195,7 @@ export default function FfeVendorsPage() {
                     <tr onClick={() => toggle(r.key)} className={`border-t border-slate-200 cursor-pointer hover:bg-slate-50 ${r.key === UNDECIDED_KEY ? 'bg-rose-50/40' : ''}`}>
                       <td className="px-3 py-2.5 font-medium text-slate-900">
                         <span className="text-slate-400 mr-1.5">{open.has(r.key) ? '▾' : '▸'}</span>{r.name}
+                        {r.proxy && <span className="ml-2 text-[11.5px] font-normal px-1.5 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700" title="発注者がセカイズの品目を、購入先に関係なくまとめています">代理発注</span>}
                         {r.spellings.length > 1 && <span className="ml-2 text-[11.5px] font-normal text-slate-400" title={`表記：${r.spellings.join('、')}`}>表記ゆれ {r.spellings.length}</span>}
                       </td>
                       <td className="px-3 py-2.5 text-right tabular-nums">{r.count}</td>
@@ -277,6 +278,14 @@ function VendorDetail({ row, invReady, fileReady, known: _known, onVendor, onAdd
     <div className="grid gap-4">
       {row.items.length > 0 && (
         <div className="overflow-x-auto">
+          {row.proxy && (
+            <div className="mb-2 text-[12.5px] text-slate-700">
+              <p className="mb-1.5">発注者が「セカイズ」の品目を、実際の購入先に関係なくまとめています。セカイズから届く請求書と、この合計を突合します。</p>
+              <div className="flex flex-wrap gap-1.5">
+                {row.breakdown.map(b => <span key={b.vendor} className="px-2 py-0.5 rounded-full border border-slate-200 bg-white text-[12px]">{b.vendor}　{b.count}件　{formatYen(b.incl)}</span>)}
+              </div>
+            </div>
+          )}
           {undecided && <p className="text-[12.5px] text-rose-700 mb-2">購入先が入っていない品目です。右の欄に購入先を入れると、その購入先の合計に移ります（入力すると、すぐ保存されます）。</p>}
           {!undecided && (row.noPriceCount > 0 || row.unselectedCount > 0) && (
             <p className="text-[12.5px] text-amber-800 mb-2">
@@ -287,7 +296,7 @@ function VendorDetail({ row, invReady, fileReady, known: _known, onVendor, onAdd
             <thead><tr className="text-slate-500 bg-slate-50 text-[12px]">
               <th className="text-left font-medium px-2 py-1.5">品目</th><th className="text-left font-medium px-2 py-1.5">部屋</th><th className="text-left font-medium px-2 py-1.5">区分</th>
               <th className="text-right font-medium px-2 py-1.5">数量</th><th className="text-right font-medium px-2 py-1.5">単価（税込）</th><th className="text-right font-medium px-2 py-1.5">合計（税込）</th>
-              <th className="text-left font-medium px-2 py-1.5">状態</th>{undecided && <th className="text-left font-medium px-2 py-1.5">購入先を入れる</th>}
+              <th className="text-left font-medium px-2 py-1.5">状態</th>{row.proxy && <th className="text-left font-medium px-2 py-1.5">実際の購入先</th>}{undecided && <th className="text-left font-medium px-2 py-1.5">購入先を入れる</th>}
             </tr></thead>
             <tbody>
               {row.items.map(it => (
@@ -299,6 +308,7 @@ function VendorDetail({ row, invReady, fileReady, known: _known, onVendor, onAdd
                   <td className={`px-2 py-1.5 text-right tabular-nums ${Number(it.unit_price) > 0 ? '' : 'text-rose-600'}`}>{formatYen(it.unit_price)}</td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{formatYen(lineIncl(it))}</td>
                   <td className="px-2 py-1.5 text-slate-500">{it.status}</td>
+                  {row.proxy && <td className="px-2 py-1.5 text-slate-500">{it.vendor.trim() || '—'}</td>}
                   {undecided && (
                     <td className="px-2 py-1">
                       <input list="ffe-vendors-known" placeholder="購入先" defaultValue="" onBlur={e => { if (e.target.value.trim()) onVendor(it, e.target.value) }}
