@@ -13,6 +13,7 @@ import {
   internalCsv, investorCsv, downloadText, missingKeys, completeness, guessVendor, MISSING_LABEL,
   type FfeItem, type FfeSettings, type InvestorMode, type MissingKey,
 } from '@/lib/pjb/ffe'
+import { isProxyItem } from '@/lib/pjb/ffeVendors'
 import { ImportDialog, CopyDialog, TemplateDialog, ReflectDialog } from './FfeDialogs'
 import { toJpegBlob, uploadFfeImage, fetchImageFromUrl } from '@/lib/pjb/ffeImage'
 import type { ProjectStatus } from '@/lib/pjb/types'
@@ -60,7 +61,7 @@ function DateCell({ value, onCommit }: { value: string | null; onCommit: (v: str
 const COLS_ALL: Array<{ k: string; label: string; w: number }> = [
   { k: 'no', label: 'No', w: 56 }, { k: 'name', label: '商品', w: 320 }, { k: 'room', label: '部屋', w: 116 }, { k: 'maker', label: 'メーカー', w: 116 }, { k: 'model_no', label: '品番', w: 130 }, { k: 'status', label: 'ステータス', w: 104 }, { k: 'orderer', label: '発注者', w: 104 },
   { k: 'qty', label: '数量', w: 66 }, { k: 'unit', label: '単価（税込）', w: 108 }, { k: 'incl', label: '合計（税込）', w: 112 },
-  { k: 'spec', label: '規格・カラー', w: 160 }, { k: 'vendor', label: '購入先', w: 116 }, { k: 'note', label: '備考', w: 180 }, { k: 'url', label: 'URL', w: 160 }, { k: 'cat', label: 'URL確認日', w: 132 },
+  { k: 'spec', label: '規格・カラー', w: 160 }, { k: 'vendor', label: '購入先', w: 156 }, { k: 'note', label: '備考', w: 180 }, { k: 'url', label: 'URL', w: 160 }, { k: 'cat', label: 'URL確認日', w: 132 },
   { k: 'staff', label: '社内発注担当', w: 96 }, { k: 'ordered_at', label: '発注日', w: 132 }, { k: 'want', label: '希望納品日', w: 132 }, { k: 'fixed', label: '確定納品日', w: 132 },
   { k: 'done', label: '完了', w: 52 }, { k: 'pay_method', label: '支払い方法', w: 108 }, { k: 'pay_month', label: '支払月', w: 90 },
   { k: 'ship_to', label: '商品発送先', w: 128 }, { k: 'investor', label: '投資家向け', w: 112 }, { k: 'detail', label: '', w: 92 },
@@ -267,7 +268,10 @@ function DetailPanel({ item: it, warns, hasCheck, hasRoom, hasMaker, hasImg, img
           </Field>
           <Field label="発注者" need={m('orderer')}><Txt value={it.orderer} list="ffe-orderers" onCommit={v => patch({ orderer: v.trim() })} className={PIN} /></Field>
           <Field label="社内発注担当"><Txt value={it.staff} list="ffe-staff" onCommit={v => patch({ staff: v })} className={PIN} /></Field>
-          <Field label="購入先" need={m('vendor')}><Txt value={it.vendor} list="ffe-vendors" onCommit={v => patch({ vendor: v })} className={PIN} /></Field>
+          <Field label="購入先" need={m('vendor')}>
+            <Txt value={it.vendor} list="ffe-vendors" onCommit={v => patch({ vendor: v })} className={PIN} />
+            {isProxyItem(it) && <div className="mt-1 text-[11.5px] text-indigo-700">発注者がセカイズ（代理発注）の品目です。請求書は「セカイズ」としてまとめて突合します。</div>}
+          </Field>
           {hasMaker && <Field label="メーカー"><Txt value={it.maker ?? ''} list="ffe-maker" onCommit={v => patch({ maker: v.trim() })} className={PIN} /></Field>}
           {hasMaker && <Field label="品番"><Txt value={it.model_no ?? ''} onCommit={v => patch({ model_no: v.trim() })} className={PIN} /></Field>}
           <Field label="規格・仕様"><Txt value={it.spec} onCommit={v => patch({ spec: v })} className={PIN} /></Field>
@@ -664,7 +668,14 @@ export default function FfePage() {
       case 'unit': return <td key={k} className={base}><Num money value={it.unit_price} onCommit={v => patch(it.id, { unit_price: v })} /></td>
       case 'incl': return <td key={k} className={`${base} px-2 text-right tabular-nums font-semibold ${it.status === 'キャンセル' ? 'line-through' : ''}`} title={`税別 ${formatYen(exclOf(lineIncl(it)))}`}>{formatYen(lineIncl(it))}</td>
       case 'spec': return <td key={k} className={base}><Txt value={it.spec} onCommit={v => patch(it.id, { spec: v })} /></td>
-      case 'vendor': return <td key={k} className={base}><Txt value={it.vendor} list="ffe-vendors" onCommit={v => patch(it.id, { vendor: v })} /></td>
+      case 'vendor': return (
+        <td key={k} className={base}>
+          <div className="flex items-center gap-1">
+            <div className="min-w-0 flex-1"><Txt value={it.vendor} list="ffe-vendors" onCommit={v => patch(it.id, { vendor: v })} /></div>
+            {isProxyItem(it) && <span className="shrink-0 text-[10.5px] leading-none px-1 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700" title="発注者がセカイズ（代理発注）。請求書はセカイズからまとめて届きます">セカイズ</span>}
+          </div>
+        </td>
+      )
       case 'note': return <td key={k} className={base}><Txt value={it.note} onCommit={v => patch(it.id, { note: v })} /></td>
       case 'url':
         return (
