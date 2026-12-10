@@ -11,11 +11,15 @@ import { supabase } from '@/lib/supabase'
 import { logActivity } from '@/lib/pjb/activity'
 import { formatYen } from '@/lib/pjb/format'
 import { counted, lineIncl, downloadText, toCsv, type FfeItem } from '@/lib/pjb/ffe'
-import { groupByVendor, STATE_LABEL, UNDECIDED_KEY, type FfeInvoice, type VendorRow, type VendorState } from '@/lib/pjb/ffeVendors'
+import { groupByVendor, vendorKey, STATE_LABEL, UNDECIDED_KEY, type FfeInvoice, type VendorRow, type VendorState } from '@/lib/pjb/ffeVendors'
+import { extractPdfLinesInBrowser } from '@/lib/pjb/pdfText'
+import { parseInvoiceText, type ParsedInvoice } from '@/lib/pjb/invoiceParse'
 import type { ProjectStatus } from '@/lib/pjb/types'
 
 type ProjectLite = { id: string; name: string; status: ProjectStatus }
 type Filter = 'all' | 'undecided' | 'diff' | 'noInvoice'
+const BUCKET = 'pjb-files'          // 書類機能と同じ、非公開の保存先
+const MAX_PDF_MB = 10
 
 const STATE_TONE: Record<VendorState, string> = {
   undecided: 'bg-rose-50 text-rose-700 border-rose-200',
@@ -33,6 +37,7 @@ export default function FfeVendorsPage() {
   const [items, setItems] = useState<FfeItem[]>([])
   const [invoices, setInvoices] = useState<FfeInvoice[]>([])
   const [invReady, setInvReady] = useState(true)      // false＝SQLパッチ046がまだ
+  const [fileReady, setFileReady] = useState(true)    // false＝SQLパッチ047がまだ（PDFを保存できない）
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [filter, setFilter] = useState<Filter>('all')
@@ -46,6 +51,8 @@ export default function FfeVendorsPage() {
     setItems((r.data || []) as FfeItem[])
     const iv = await supabase.from('pjb_ffe_invoices').select('*').eq('project_id', id).order('created_at')
     if (iv.error) { setInvReady(false); setInvoices([]) } else { setInvReady(true); setInvoices((iv.data || []) as FfeInvoice[]) }
+    const fp = await supabase.from('pjb_ffe_invoices').select('file_path').limit(1)
+    setFileReady(!fp.error)
     setLoading(false)
   }, [id])
   useEffect(() => { load() }, [load])
@@ -83,18 +90,40 @@ export default function FfeVendorsPage() {
     await logActivity({ projectId: id, action: 'update', entityType: 'ffe', entityLabel: `${it.name || '品目'} 購入先`, before: it.vendor, after: v })
     load()
   }
-  const addInvoice = async (vendor: string, f: { no: string; date: string; amount: string; note: string }) => {
+  const addInvoice = async (vendor: string, f: { no: string; date: string; amount: string; note: string }, file: File | null) => {
     const amount = Number(f.amount.replace(/[,，\s円¥￥]/g, '').normalize('NFKC'))
     if (!isFinite(amount) || f.amount.trim() === '') { alert('請求金額（税込）を数字で入れてください'); return false }
-    const { error } = await supabase.from('pjb_ffe_invoices').insert({ project_id: id, vendor, invoice_no: f.no.trim(), invoice_date: f.date || null, amount_incl: amount, note: f.note.trim() })
-    if (error) { alert(`保存できませんでした：${error.message}`); return false }
-    await logActivity({ projectId: id, action: 'create', entityType: 'ffe_invoice', entityLabel: `${vendor} 請求書${f.no ? ` ${f.no}` : ''}`, after: amount })
+    const no = f.no.trim()
+    const dup = no && invoices.some(i => vendorKey(i.vendor) === vendorKey(vendor) && i.invoice_no.trim() === no)
+    if (dup && !confirm(`「${vendor}」の請求書番号「${no}」は、すでに登録されています。同じ請求書を二重に入れていませんか？\nそれでも追加しますか？`)) return false
+    const invId = crypto.randomUUID()
+    const payload: Record<string, unknown> = { id: invId, project_id: id, vendor, invoice_no: no, invoice_date: f.date || null, amount_incl: amount, note: f.note.trim() }
+    let path = ''
+    if (file) {
+      path = `ffe-invoices/${id}/${invId}.pdf`
+      const up = await supabase.storage.from(BUCKET).upload(path, file, { contentType: 'application/pdf', upsert: false })
+      if (up.error) { alert(`PDFを保存できませんでした：${up.error.message}`); return false }
+      payload.file_path = path; payload.file_name = file.name
+    }
+    const { error } = await supabase.from('pjb_ffe_invoices').insert(payload)
+    if (error) {
+      if (path) await supabase.storage.from(BUCKET).remove([path])     // 登録できなかったときは、保存したPDFも消す
+      alert(`保存できませんでした：${error.message}`); return false
+    }
+    await logActivity({ projectId: id, action: 'create', entityType: 'ffe_invoice', entityLabel: `${vendor} 請求書${no ? ` ${no}` : ''}`, after: amount })
     load(); return true
+  }
+  const openInvoiceFile = async (inv: FfeInvoice) => {
+    if (!inv.file_path) return
+    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(inv.file_path, 120)
+    if (error || !data) { alert(`PDFを開けませんでした：${error?.message ?? ''}`); return }
+    window.open(data.signedUrl, '_blank', 'noopener')
   }
   const delInvoice = async (inv: FfeInvoice) => {
     if (!confirm(`「${inv.vendor}」の請求書${inv.invoice_no ? `（${inv.invoice_no}）` : ''} ${formatYen(inv.amount_incl)} を削除しますか？`)) return
     const { error } = await supabase.from('pjb_ffe_invoices').delete().eq('id', inv.id)
     if (error) { alert(`削除できませんでした：${error.message}`); return }
+    if (inv.file_path) await supabase.storage.from(BUCKET).remove([inv.file_path])
     await logActivity({ projectId: id, action: 'delete', entityType: 'ffe_invoice', entityLabel: `${inv.vendor} 請求書${inv.invoice_no ? ` ${inv.invoice_no}` : ''}`, before: inv.amount_incl })
     load()
   }
@@ -178,7 +207,7 @@ export default function FfeVendorsPage() {
                     {open.has(r.key) && (
                       <tr className="border-t border-slate-100 bg-slate-50/60">
                         <td colSpan={7} className="px-3 py-3">
-                          <VendorDetail row={r} invReady={invReady} known={knownVendors} onVendor={setVendor} onAdd={addInvoice} onDel={delInvoice} />
+                          <VendorDetail row={r} invReady={invReady} fileReady={fileReady} known={knownVendors} onVendor={setVendor} onAdd={addInvoice} onDel={delInvoice} onOpen={openInvoiceFile} />
                         </td>
                       </tr>
                     )}
@@ -194,16 +223,56 @@ export default function FfeVendorsPage() {
   )
 }
 
-function VendorDetail({ row, invReady, known, onVendor, onAdd, onDel }: {
-  row: VendorRow; invReady: boolean; known: string[]
+type InvForm = { no: string; date: string; amount: string; note: string }
+const EMPTY_FORM: InvForm = { no: '', date: '', amount: '', note: '' }
+
+function VendorDetail({ row, invReady, fileReady, known: _known, onVendor, onAdd, onDel, onOpen }: {
+  row: VendorRow; invReady: boolean; fileReady: boolean; known: string[]
   onVendor: (it: FfeItem, v: string) => void
-  onAdd: (vendor: string, f: { no: string; date: string; amount: string; note: string }) => Promise<boolean>
+  onAdd: (vendor: string, f: InvForm, file: File | null) => Promise<boolean>
   onDel: (inv: FfeInvoice) => void
+  onOpen: (inv: FfeInvoice) => void
 }) {
   const undecided = row.key === UNDECIDED_KEY
-  const [f, setF] = useState({ no: '', date: '', amount: '', note: '' })
+  const [f, setF] = useState<InvForm>(EMPTY_FORM)
   const [busy, setBusy] = useState(false)
+  const [file, setFile] = useState<File | null>(null)
+  const [reading, setReading] = useState(false)
+  const [parsed, setParsed] = useState<ParsedInvoice | null>(null)
+  const [notes, setNotes] = useState<string[]>([])
+  const [drag, setDrag] = useState(false)
   const inp = 'px-2 py-1.5 rounded-md border border-slate-300 text-[13px] bg-white'
+
+  const reset = () => { setF(EMPTY_FORM); setFile(null); setParsed(null); setNotes([]) }
+
+  // PDFを選んだら、文字を読み取って、番号・日付・金額を入力欄に入れる（登録の前に、必ず確認してもらう）
+  const pick = async (fl: File | undefined | null) => {
+    if (!fl) return
+    if (!/pdf$/i.test(fl.name) && fl.type !== 'application/pdf') { setNotes(['PDFのファイルを選んでください']); return }
+    if (fl.size > MAX_PDF_MB * 1024 * 1024) { setNotes([`ファイルが大きすぎます（${MAX_PDF_MB}MBまで）`]); return }
+    setFile(fl); setParsed(null); setNotes([]); setReading(true)
+    try {
+      const lines = await extractPdfLinesInBrowser(fl)
+      const r = parseInvoiceText(lines)
+      setParsed(r)
+      const msgs: string[] = []
+      if (r.textLength < 20) {
+        msgs.push('文字を読み取れませんでした（スキャンした画像のPDFかもしれません）。番号・日付・金額は、手で入れてください。PDFは保存できます。')
+      } else {
+        setF(cur => ({ ...cur, no: r.invoiceNo ?? cur.no, date: r.date ?? cur.date, amount: r.amount != null ? String(r.amount) : cur.amount }))
+        const missing = [r.invoiceNo ? '' : '請求書番号', r.date ? '' : '請求日', r.amount != null ? '' : '金額'].filter(Boolean)
+        if (missing.length) msgs.push(`${missing.join('・')}は、見つかりませんでした。手で入れてください。`)
+        if (r.date && r.dateGuess) msgs.push('「請求日」の見出しが見つからず、文中の最初の日付を入れました。合っているか確認してください。')
+        const squeeze = (t: string) => t.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
+        if (!squeeze(lines.join('')).includes(squeeze(row.name))) msgs.push(`PDFの中に「${row.name}」の名前が見つかりませんでした。別の購入先の請求書ではないか確認してください。`)
+      }
+      setNotes(msgs)
+    } catch (e) {
+      setNotes([`PDFを読み取れませんでした（${e instanceof Error ? e.message : '不明なエラー'}）。番号・日付・金額は、手で入れてください。`])
+    }
+    setReading(false)
+  }
+
   return (
     <div className="grid gap-4">
       {row.items.length > 0 && (
@@ -256,18 +325,47 @@ function VendorDetail({ row, invReady, known, onVendor, onAdd, onDel }: {
                       <span className="text-slate-700 w-32 shrink-0 truncate">{inv.invoice_no || '番号なし'}</span>
                       <span className="tabular-nums font-medium text-slate-900 w-28 text-right shrink-0">{formatYen(inv.amount_incl)}</span>
                       <span className="text-slate-500 flex-1 truncate">{inv.note}</span>
+                      {inv.file_path && <button onClick={() => onOpen(inv)} className="text-blue-600 hover:underline shrink-0" title={inv.file_name ?? 'PDF'}>PDFを開く</button>}
                       <button onClick={() => onDel(inv)} className="text-slate-400 hover:text-rose-600 shrink-0">削除</button>
                     </div>
                   ))}
                 </div>
               )}
+
+              {fileReady ? (
+                <label
+                  onDragOver={e => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)}
+                  onDrop={e => { e.preventDefault(); setDrag(false); pick(e.dataTransfer.files?.[0]) }}
+                  className={`mb-2 flex items-center gap-3 rounded-lg border border-dashed px-3 py-2.5 text-[13px] cursor-pointer ${drag ? 'border-blue-500 bg-blue-50' : 'border-slate-300 bg-white hover:bg-slate-50'}`}>
+                  <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
+                  <span className="text-slate-700">{reading ? 'PDFを読み取り中…' : file ? `選択中：${file.name}` : '請求書のPDFを選ぶ（またはここにドロップ）'}</span>
+                  <span className="text-[12px] text-slate-400">{file ? '別のPDFを選ぶと、読み取りをやり直します' : '番号・日付・金額を読み取って、下の欄に入れます'}</span>
+                  {file && !reading && <button type="button" onClick={e => { e.preventDefault(); reset() }} className="ml-auto text-slate-400 hover:text-rose-600">取り消す</button>}
+                </label>
+              ) : (
+                <p className="mb-2 text-[12.5px] text-slate-500">請求書のPDFを保存・読み取りするには、<code className="px-1 bg-white rounded">supabase-pj-budget-patch-047.sql</code> を Supabase の SQL Editor で実行してください。</p>
+              )}
+              {notes.length > 0 && <div className="mb-2 rounded-md bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[12.5px] text-amber-900 grid gap-0.5">{notes.map((n, i) => <span key={i}>{n}</span>)}</div>}
+              {parsed && parsed.textLength >= 20 && (
+                <div className="mb-2 text-[12.5px] text-slate-600">
+                  PDFから読み取りました。<b>内容は必ず確認してください。</b>
+                  {parsed.amountCandidates.length > 1 && (
+                    <span className="ml-2">金額の候補：{parsed.amountCandidates.map(c => (
+                      <button key={c.value} type="button" onClick={() => setF(cur => ({ ...cur, amount: String(c.value) }))}
+                        className={`ml-1 px-1.5 py-0.5 rounded border text-[12px] ${String(c.value) === f.amount.replace(/[,\s]/g, '') ? 'bg-blue-50 border-blue-300 text-blue-800' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}`}
+                        title={c.label}>{formatYen(c.value)}</button>
+                    ))}</span>
+                  )}
+                </div>
+              )}
+
               <div className="flex flex-wrap gap-1.5 items-center">
                 <input value={f.no} onChange={e => setF({ ...f, no: e.target.value })} placeholder="請求書番号" className={`${inp} w-32`} />
                 <input type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} className={inp} />
                 <input value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} inputMode="numeric" placeholder="請求金額（税込）" className={`${inp} w-36 text-right`} />
                 <input value={f.note} onChange={e => setF({ ...f, note: e.target.value })} placeholder="メモ（送料・値引きなど）" className={`${inp} flex-1 min-w-[10rem]`} />
-                <button disabled={busy || !f.amount.trim()} onClick={async () => { setBusy(true); const ok = await onAdd(row.name, f); setBusy(false); if (ok) setF({ no: '', date: '', amount: '', note: '' }) }}
-                  className="px-3 py-1.5 rounded-md bg-blue-600 text-white text-[13px] font-medium disabled:opacity-40">請求書を追加</button>
+                <button disabled={busy || reading || !f.amount.trim()} onClick={async () => { setBusy(true); const ok = await onAdd(row.name, f, file); setBusy(false); if (ok) reset() }}
+                  className="px-3 py-1.5 rounded-md bg-blue-600 text-white text-[13px] font-medium disabled:opacity-40">{busy ? '保存中…' : file ? '請求書を追加（PDFも保存）' : '請求書を追加'}</button>
               </div>
               {row.diff !== null && row.diff !== 0 && (
                 <p className="mt-2 text-[12.5px] text-slate-600">請求書の合計 {formatYen(row.invoiceTotal)} − FFEの合計 {formatYen(row.total.incl)} ＝ <b className={row.diff > 0 ? 'text-rose-700' : 'text-amber-700'}>{signed(row.diff)}</b>

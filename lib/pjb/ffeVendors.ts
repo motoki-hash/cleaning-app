@@ -13,6 +13,8 @@ export type FfeInvoice = {
   invoice_date: string | null
   amount_incl: number
   note: string
+  file_path?: string | null     // 保存したPDFの場所（SQLパッチ047）
+  file_name?: string | null
   created_at: string
 }
 
