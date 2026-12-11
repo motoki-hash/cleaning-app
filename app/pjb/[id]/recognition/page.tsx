@@ -9,7 +9,7 @@ import { useProjectData } from '@/lib/pjb/useProjectData'
 import { logActivity } from '@/lib/pjb/activity'
 import { currentMemberName } from '@/lib/pjb/member'
 import { formatYen, formatSignedYen } from '@/lib/pjb/format'
-import { recognitionSummary, monthOfDate, inclOf, type SalesInvoice } from '@/lib/pjb/recognition'
+import { recognitionSummary, monthOfDate, inclOf, paySummary, payState, PAY_LABEL, type PayState, type SalesInvoice } from '@/lib/pjb/recognition'
 
 const BUCKET = 'pjb-files'   // 書類機能と同じ、非公開の保存先
 const MAX_PDF_MB = 10
@@ -32,6 +32,7 @@ export default function RecognitionPage() {
   useEffect(() => { loadInvoices() }, [loadInvoices])
 
   const sum = useMemo(() => project ? recognitionSummary(project, categories, orders, salesItems, invoices) : null, [project, categories, orders, salesItems, invoices])
+  const pay = useMemo(() => paySummary(invoices), [invoices])
 
   if (notFound) return <div className="p-8 text-center text-slate-400 text-[14px]">プロジェクトが見つかりません</div>
   if (loading || !project || !sum) return <Shell projectId={id} active="recognition"><p className="text-center text-[14px] text-slate-400 py-10">読み込み中…</p></Shell>
@@ -100,7 +101,8 @@ export default function RecognitionPage() {
         <KpiCard label="BNS原価実績（発注済み以降の発注）" value={formatYen(sum.costActual)} sub={`${sum.costOrders.length}件の発注`} />
         <KpiCard label="粗利（予定／実績）" value={formatYen(sum.profitPlanned)} sub={`実績ベース ${formatYen(sum.profitActual)}`} tone={sum.profitPlanned < 0 ? 'danger' : 'good'} />
         <KpiCard label="請求済合計（税抜）" value={formatYen(sum.invoicedExcl)} sub={`税込 ${formatYen(sum.invoicedIncl)}`} />
-        <KpiCard label="入金済合計" value={formatYen(sum.receivedTotal)} />
+        <KpiCard label="入金済合計（税込）" value={formatYen(pay.received)} sub={`請求 ${formatYen(pay.invoiced)} のうち`} tone={pay.invoiced > 0 && pay.unpaid === 0 ? 'good' : 'default'} />
+        <KpiCard label="未入金（税込）" value={formatYen(pay.unpaid)} sub={pay.overdueCount > 0 ? `期日超過 ${pay.overdueCount}件・${formatYen(pay.overdueAmount)}` : '期日超過なし'} tone={pay.overdueCount > 0 ? 'danger' : 'default'} />
         <KpiCard label="前受金残高（計上前の入金）" value={sum.advanceBalance === null ? '—' : formatYen(sum.advanceBalance)} sub={sum.advanceBalance === null ? '計上確定済みのため対象外' : '引渡前の入金は、売上ではなく前受金'} tone={sum.advanceBalance ? 'warning' : 'default'} />
         <KpiCard label="売上の未請求（売上−請求・税抜）" value={formatSignedYen(Math.round(sum.sales - sum.invoicedExcl))} tone={Math.round(sum.sales - sum.invoicedExcl) === 0 ? 'good' : 'warning'} />
       </div>
@@ -152,6 +154,14 @@ export default function RecognitionPage() {
       {confirming && <ConfirmModal sum={sum} onCancel={() => setConfirming(false)} onOk={doConfirm} month={monthText(project.sales_month)} warn={hasWarn} />}
     </Shell>
   )
+}
+
+const PAY_TONE: Record<PayState, string> = {
+  paid: 'bg-emerald-50 text-emerald-700 border-emerald-200', partial: 'bg-amber-50 text-amber-800 border-amber-200',
+  overdue: 'bg-rose-50 text-rose-700 border-rose-200', unpaid: 'bg-slate-50 text-slate-600 border-slate-200',
+}
+function PayPill({ state }: { state: PayState }) {
+  return <span className={`text-[11.5px] px-2 py-0.5 rounded-full border whitespace-nowrap ${PAY_TONE[state]}`}>{PAY_LABEL[state]}</span>
 }
 
 function Notice({ tone, children }: { tone: 'warn' | 'danger'; children: React.ReactNode }) {
@@ -264,12 +274,13 @@ function InvoiceSection({ projectId, invoices, salesItems, onChanged }: {
         <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
           <table className="min-w-full text-[12.5px]">
             <thead><tr className="text-slate-500 text-[12px] bg-slate-50">
-              {['請求書番号', '請求日', '税抜', '税込', '入金予定日', '入金日', '入金額', '売上項目', 'メモ', ''].map(h => <th key={h} className="text-left font-medium px-2 py-2 whitespace-nowrap">{h}</th>)}
+              {['入金', '請求書番号', '請求日', '税抜', '税込', '入金予定日', '入金日', '入金額', '売上項目', 'メモ', ''].map(h => <th key={h} className="text-left font-medium px-2 py-2 whitespace-nowrap">{h}</th>)}
             </tr></thead>
             <tbody>
               {invoices.map(inv => (
                 <Fragment key={inv.id}>
                   <tr className="border-t border-slate-100">
+                    <td className="px-1.5 py-1"><PayPill state={payState(inv)} /></td>
                     <td className="px-1.5 py-1"><Txt value={inv.invoice_no} w="w-28" onCommit={v => patch(inv, { invoice_no: v }, '番号', inv.invoice_no, v)} /></td>
                     <td className="px-1.5 py-1"><Dt value={inv.invoice_date} onCommit={v => patch(inv, { invoice_date: v }, '請求日', inv.invoice_date ?? '', v ?? '')} /></td>
                     <td className="px-1.5 py-1"><Money value={inv.amount_excl} onCommit={v => patch(inv, inclOf(inv.amount_excl) === inv.amount_incl ? { amount_excl: v, amount_incl: inclOf(v) } : { amount_excl: v }, '税抜', inv.amount_excl, v)} /></td>

@@ -25,6 +25,29 @@ export type SalesInvoice = {
 }
 
 export const TAX_RATE = 1.1
+
+// 請求1件の入金の状況。入金日か入金額があれば入金されたとみなす。請求の税込額に満たなければ「一部入金」
+export type PayState = 'paid' | 'partial' | 'overdue' | 'unpaid'
+export const PAY_LABEL: Record<PayState, string> = { paid: '入金済', partial: '一部入金', overdue: '期日超過', unpaid: '未入金' }
+export function payState(inv: Pick<SalesInvoice, 'amount_incl' | 'received_at' | 'received_amount' | 'due_date'>, today = new Date().toISOString().slice(0, 10)): PayState {
+  const got = Number(inv.received_amount) || 0
+  const total = Number(inv.amount_incl) || 0
+  if (inv.received_at || got > 0) return got > 0 && got < total ? 'partial' : 'paid'
+  return inv.due_date && inv.due_date < today ? 'overdue' : 'unpaid'
+}
+// 入金の集計（税込）。入金額が空で入金日だけあるときは、請求額が入金されたとみなす
+export function paySummary(invoices: SalesInvoice[], today?: string) {
+  let invoiced = 0, received = 0, overdueCount = 0, overdueAmount = 0
+  for (const i of invoices) {
+    const total = Number(i.amount_incl) || 0
+    const st = payState(i, today)
+    const got = Number(i.received_amount) || (i.received_at ? total : 0)
+    invoiced += total; received += got
+    if (st === 'overdue') { overdueCount += 1; overdueAmount += total }
+    if (st === 'partial') { /* 残りは未入金に入る */ }
+  }
+  return { invoiced, received, unpaid: Math.max(invoiced - received, 0), overdueCount, overdueAmount }
+}
 export const inclOf = (excl: number) => Math.round(excl * TAX_RATE)
 
 export type RecognitionCheck = { key: string; ok: boolean; label: string; detail: string }

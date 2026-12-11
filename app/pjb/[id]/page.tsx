@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Shell from '../components/Shell'
 import DeleteProjectModal from '../components/DeleteProjectModal'
@@ -13,6 +13,7 @@ import { periodName, periodLabelOf } from '@/lib/pjb/periods'
 import { useProjectData } from '@/lib/pjb/useProjectData'
 import { summarizeCategory, summarizeProject, buildAlerts, categorySales, hasBudgetKpi } from '@/lib/pjb/calc'
 import type { Project } from '@/lib/pjb/types'
+import { paySummary, type SalesInvoice } from '@/lib/pjb/recognition'
 import { formatYen, formatSignedYen, formatPercent } from '@/lib/pjb/format'
 
 const PURE_CONSTRUCTION = ['解体工事', '内装工事', '追加工事', '分離発注']
@@ -132,7 +133,12 @@ export default function DashboardPage() {
 
 // 計上月・計上状態の一行表示（詳しくは「計上・売上請求」）。確定後に売上が変わっていたら、ここでも知らせる
 function RecognitionStrip({ project, id, sales }: { project: Project; id: string; sales: number }) {
+  const [invs, setInvs] = useState<SalesInvoice[] | null>(null)
+  useEffect(() => {
+    supabase.from('pjb_sales_invoices').select('*').eq('project_id', id).then(r => setInvs(r.error ? null : (r.data || []) as SalesInvoice[]))
+  }, [id])
   if (project.recognition_status === undefined) return null    // SQLパッチ048の前
+  const pay = invs && invs.length > 0 ? paySummary(invs) : null
   const confirmed = project.recognition_status === '確定'
   const drift = confirmed && project.recognized_sales != null ? Math.round(sales - project.recognized_sales) : 0
   const m = project.sales_month ? `${project.sales_month.slice(0, 4)}年${Number(project.sales_month.slice(5, 7))}月` : '未設定'
@@ -142,6 +148,8 @@ function RecognitionStrip({ project, id, sales }: { project: Project; id: string
       <span className="text-slate-600">計上月 <b className="text-slate-900">{m}</b></span>
       <span className="text-slate-600">引渡日 <b className="text-slate-900">{project.handover_date ?? '未入力'}</b></span>
       <span className={confirmed ? 'text-emerald-700 font-medium' : 'text-slate-600'}>状態：{confirmed ? '確定 ✓' : '予定'}</span>
+      {pay && <span className="text-slate-600">請求 <b className="text-slate-900">{formatYen(pay.invoiced)}</b>　入金 <b className="text-emerald-700">{formatYen(pay.received)}</b>　未入金 <b className={pay.unpaid > 0 ? 'text-amber-700' : 'text-slate-900'}>{formatYen(pay.unpaid)}</b>（税込）</span>}
+      {pay && pay.overdueCount > 0 && <span className="text-rose-700 font-medium">期日超過 {pay.overdueCount}件</span>}
       {drift !== 0 && <span className="text-rose-700 font-medium">確定後に売上が変わっています（{drift > 0 ? '+' : '−'}{formatYen(Math.abs(drift))}）</span>}
       <span className="ml-auto text-slate-400">計上・売上請求 ›</span>
     </a>
