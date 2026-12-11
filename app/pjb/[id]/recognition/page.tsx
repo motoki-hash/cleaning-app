@@ -144,7 +144,7 @@ export default function RecognitionPage() {
         </ul>
       </div>
 
-      <SectionTitle>売上請求 <span className="text-[12px] font-normal text-slate-400 ml-1">分割請求は、複数行で登録できます（税抜・税込とも）</span></SectionTitle>
+      <SectionTitle action={<a href="/pjb/mf" className="text-[13px] text-slate-500 hover:text-slate-800">マネーフォワード連携 ›</a>}>売上請求 <span className="text-[12px] font-normal text-slate-400 ml-1">分割請求は、複数行で登録できます（税抜・税込とも）</span></SectionTitle>
       {invReady ? (
         <InvoiceSection projectId={id} invoices={invoices} salesItems={(salesItems ?? []).filter(s => categories.find(c => c.id === s.category_id)?.group_name === 'BNS予算')} onChanged={loadInvoices} />
       ) : null}
