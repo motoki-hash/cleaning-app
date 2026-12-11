@@ -46,6 +46,13 @@ export type Project = {
   baseline_open_set_at?: string | null
   baseline_open_note?: string | null
   zero_notes?: string | null
+  handover_date?: string | null          // 完了・引渡日（パッチ048）
+  recognition_status?: string | null     // 予定／確定（パッチ048）
+  recognized_at?: string | null
+  recognized_by?: string | null
+  recognition_note?: string | null
+  recognized_sales?: number | null       // 確定した時点のBNS売上
+  recognized_cost?: number | null        // 確定した時点のBNS原価予定
   created_at: string
   updated_at: string
 }

@@ -26,6 +26,7 @@ const TABS = [
   { key: 'ffe', label: 'FFE・OSE発注リスト', href: '/ffe', group: '発注・支払' },
   { key: 'payments', label: '支払', href: '/payments', group: '発注・支払' },
   { key: 'investors', label: '投資家請求', href: '/investors', group: '請求' },
+  { key: 'recognition', label: '計上・売上請求', href: '/recognition', group: '請求' },
   { key: 'risks', label: 'リスク・決定', href: '/risks', group: 'リスク' },
   { key: 'documents', label: '書類（見積書など）', href: '/documents', group: 'その他' },
   { key: 'history', label: '操作履歴', href: '/history', group: 'その他' },
@@ -38,7 +39,7 @@ const NAV: Array<{ key: string; label: string; icon: TabKey; members: TabKey[] }
   { key: 'budget', label: '予実・増減', icon: 'budget', members: ['budget', 'cost-ve'] },
   { key: 'schedule', label: 'スケジュール', icon: 'schedule', members: ['schedule'] },
   { key: 'orders', label: '発注・FFE', icon: 'orders', members: ['orders', 'ffe'] },
-  { key: 'payments', label: '支払・請求', icon: 'payments', members: ['payments', 'investors'] },
+  { key: 'payments', label: '支払・請求', icon: 'payments', members: ['payments', 'investors', 'recognition'] },
   { key: 'risks', label: 'リスク・決定', icon: 'risks', members: ['risks'] },
   { key: 'documents', label: '書類・履歴', icon: 'documents', members: ['documents', 'history'] },
 ]

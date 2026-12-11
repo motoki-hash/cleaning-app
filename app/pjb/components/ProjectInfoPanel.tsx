@@ -10,14 +10,14 @@ import { ProjectAssignees } from './AssigneeEditor'
 import type { Project } from '@/lib/pjb/types'
 
 // 案件の基本情報：事業・売上計上月・担当者（進行管理／品質管理／設計会社／施工会社／クライアント）。すべて任意で、いつでも編集できる
-function Field({ label, hint, hintTone, value, onSave, list, type = 'text' }: { label: string; hint?: string; hintTone?: 'accent'; value: string; onSave: (v: string) => void; list?: string; type?: string }) {
+function Field({ label, hint, hintTone, value, onSave, list, type = 'text' }: { label: string; hint?: string; hintTone?: 'accent' | 'warn'; value: string; onSave: (v: string) => void; list?: string; type?: string }) {
   const [v, setV] = useState(value)
   useEffect(() => { setV(value) }, [value])
   return (
     <label className="grid gap-1 content-start">
       <span className="flex items-baseline justify-between gap-2 text-[12px] text-slate-500">
         <span>{label}</span>
-        {hint && <span className={hintTone === 'accent' ? 'text-emerald-700 font-medium' : 'text-slate-400'}>{hint}</span>}
+        {hint && <span className={hintTone === 'accent' ? 'text-emerald-700 font-medium' : hintTone === 'warn' ? 'text-amber-700 font-medium' : 'text-slate-400'}>{hint}</span>}
       </span>
       <input
         type={type} list={list} value={v} placeholder="未設定"
@@ -54,6 +54,8 @@ export default function ProjectInfoPanel({ project, onChanged }: { project: Proj
 
   const fy = fiscalYearOf(project.sales_month)
   const nowFy = currentFiscal().year
+  // 引渡日の月と計上月が違うとき（会計ルールは「引渡月に計上」）
+  const handoverGap = !!project.handover_date && project.handover_date.slice(0, 7) !== (project.sales_month ?? '').slice(0, 7)
 
   const staffField = (f: typeof STAFF_FIELDS[number]) => (
     <Field
@@ -85,8 +87,11 @@ export default function ProjectInfoPanel({ project, onChanged }: { project: Proj
         </label>
         <Field
           label="売上計上月（その月に売上が立つ）" type="month" value={dateToMonthInput(project.sales_month)}
-          hint={fy !== null ? `${fy}年度${fy === nowFy ? '（今期売上）' : ''}` : undefined} hintTone={fy === nowFy ? 'accent' : undefined}
-          onSave={v => save({ sales_month: monthInputToDate(v) }, '売上計上月', project.sales_month, monthInputToDate(v))}
+          hint={handoverGap ? `引渡日（${project.handover_date}）の月と違います。計上は引渡月です` : fy !== null ? `${fy}年度${fy === nowFy ? '（今期売上）' : ''}` : undefined} hintTone={handoverGap ? 'warn' : fy === nowFy ? 'accent' : undefined}
+          onSave={v => {
+            if (project.recognition_status === '確定' && !confirm('この案件は、売上の計上を確定済みです。計上月を変えると、経理会社に共有した内容とずれます。変えますか？')) return
+            save({ sales_month: monthInputToDate(v) }, '売上計上月', project.sales_month, monthInputToDate(v))
+          }}
         />
         {project.group_id && (
           <Field

@@ -4,7 +4,7 @@ import type {
 import { daysUntil, formatYen } from './format'
 import { normalizeBusiness } from './constants'
 
-const ORDERED_STATUSES = new Set(['発注済', '完了', '請求書待ち', '支払待ち', '支払済'])
+export const ORDERED_STATUSES = new Set(['発注済', '完了', '請求書待ち', '支払待ち', '支払済'])
 const PLANNED_STATUSES = new Set(['見積依頼中', '見積受領', '発注待ち'])
 const APPROVED_ADDITIONAL_STATUSES = new Set(['承認済', '発注済', '完了'])
 const PENDING_ADDITIONAL_STATUSES = new Set(['検討中', '見積待ち', '承認待ち'])

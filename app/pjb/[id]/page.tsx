@@ -12,6 +12,7 @@ import { supabase } from '@/lib/supabase'
 import { periodName, periodLabelOf } from '@/lib/pjb/periods'
 import { useProjectData } from '@/lib/pjb/useProjectData'
 import { summarizeCategory, summarizeProject, buildAlerts, categorySales, hasBudgetKpi } from '@/lib/pjb/calc'
+import type { Project } from '@/lib/pjb/types'
 import { formatYen, formatSignedYen, formatPercent } from '@/lib/pjb/format'
 
 const PURE_CONSTRUCTION = ['解体工事', '内装工事', '追加工事', '分離発注']
@@ -47,6 +48,8 @@ export default function DashboardPage() {
       <ProjectInfoPanel project={project} onChanged={reload} />
 
       <ControlSummary project={project} budgetGapRate={hasBudgetKpi(project.business) && totals.totalBudget > 0 ? (totals.executionBudget - totals.totalBudget) / totals.totalBudget : null} margin={totals.bnsSell > 0 ? totals.grossMargin : null} />
+
+      <RecognitionStrip project={project} id={id} sales={totals.bnsSell} />
 
       <SectionTitle>予算KPI <span className="text-[12px] font-normal text-slate-400 ml-1">金額はすべて税別</span></SectionTitle>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -124,6 +127,24 @@ export default function DashboardPage() {
       </div>
       {showDelete && <DeleteProjectModal projectId={id} projectName={periodName(project.name, periodLabelOf(project))} onClose={() => setShowDelete(false)} />}
     </Shell>
+  )
+}
+
+// 計上月・計上状態の一行表示（詳しくは「計上・売上請求」）。確定後に売上が変わっていたら、ここでも知らせる
+function RecognitionStrip({ project, id, sales }: { project: Project; id: string; sales: number }) {
+  if (project.recognition_status === undefined) return null    // SQLパッチ048の前
+  const confirmed = project.recognition_status === '確定'
+  const drift = confirmed && project.recognized_sales != null ? Math.round(sales - project.recognized_sales) : 0
+  const m = project.sales_month ? `${project.sales_month.slice(0, 4)}年${Number(project.sales_month.slice(5, 7))}月` : '未設定'
+  return (
+    <a href={`/pjb/${id}/recognition`} className={`mb-5 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border px-4 py-2.5 text-[13px] ${drift ? 'border-rose-300 bg-rose-50' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
+      <span className="font-semibold text-slate-900">売上の計上</span>
+      <span className="text-slate-600">計上月 <b className="text-slate-900">{m}</b></span>
+      <span className="text-slate-600">引渡日 <b className="text-slate-900">{project.handover_date ?? '未入力'}</b></span>
+      <span className={confirmed ? 'text-emerald-700 font-medium' : 'text-slate-600'}>状態：{confirmed ? '確定 ✓' : '予定'}</span>
+      {drift !== 0 && <span className="text-rose-700 font-medium">確定後に売上が変わっています（{drift > 0 ? '+' : '−'}{formatYen(Math.abs(drift))}）</span>}
+      <span className="ml-auto text-slate-400">計上・売上請求 ›</span>
+    </a>
   )
 }
 
