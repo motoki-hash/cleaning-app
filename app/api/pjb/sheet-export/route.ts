@@ -50,10 +50,10 @@ async function fetchAllRows<T>(admin: { from: (t: string) => any }, table: strin
 export async function GET(req: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const service = process.env.SUPABASE_SERVICE_ROLE_KEY
-  const secret = process.env.PJB_SYNC_SECRET
+  const secret = (process.env.PJB_SYNC_SECRET || '').trim()
   if (!url || !service || !secret) return reply(500, { error: 'サーバーの設定が未完了です（PJB_SYNC_SECRET）' })
 
-  const given = req.headers.get('x-pjb-sync-secret') || ''
+  const given = (req.headers.get('x-pjb-sync-secret') || '').trim()
   if (!given || !safeEqual(given, secret)) return reply(401, { error: '合言葉が違います' })
 
   // 対象の売上月の範囲（例：?from=2026-04&to=2027-03）。省略したときは、すべて

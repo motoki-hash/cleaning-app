@@ -26,10 +26,10 @@ const reply = (status: number, body: Record<string, unknown>) =>
 export async function POST(req: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const service = process.env.SUPABASE_SERVICE_ROLE_KEY
-  const secret = process.env.PJB_SYNC_SECRET
+  const secret = (process.env.PJB_SYNC_SECRET || '').trim()
   if (!url || !service || !secret) return reply(500, { error: 'サーバーの設定が未完了です（PJB_SYNC_SECRET）' })
 
-  const given = req.headers.get('x-pjb-sync-secret') || ''
+  const given = (req.headers.get('x-pjb-sync-secret') || '').trim()
   if (!given || !safeEqual(given, secret)) return reply(401, { error: '合言葉が違います' })
 
   let body: { fiscal_year?: unknown; plans?: unknown }
