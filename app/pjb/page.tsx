@@ -15,6 +15,7 @@ import { periodLabelOf } from '@/lib/pjb/periods'
 import { MoneyInput } from './components/ui'
 import TopShell from './components/TopShell'
 import BcsMark from './components/BcsMark'
+import DeleteProjectModal from './components/DeleteProjectModal'
 import { makeIsOver } from '@/lib/pjb/dashboard'
 import type { Project } from '@/lib/pjb/types'
 
@@ -36,6 +37,8 @@ export default function PjbHomePage() {
   const [showNew, setShowNew] = useState(false)
   const [businessFilter, setBusinessFilter] = useState<string>('すべて')
   const [sortKey, setSortKey] = useState<SortKey>('newest')
+  const [tidy, setTidy] = useState(false)   // 整理モード：一覧のカードに「削除」を出す
+  const [delTarget, setDelTarget] = useState<{ id: string; name: string } | null>(null)
   const [person, setPerson] = useState('')   // 担当者で絞り込む（進行管理・品質管理・デザインのどれかに入っている案件）
   // ダッシュボードのタイル・事業別の行から開いたときは、その条件で絞り込む（?filter=進行中 / ?biz=事業名）
   useEffect(() => {
@@ -98,7 +101,7 @@ export default function PjbHomePage() {
     return out
   })()
   const renderUnit = (u: { key: string; members: ProjectCardData[] }) =>
-    u.members.length > 1 || u.members[0].project.group_id ? <GroupCard key={u.key} members={u.members} /> : <ProjectCard key={u.key} data={u.members[0]} />
+    u.members.length > 1 || u.members[0].project.group_id ? <GroupCard key={u.key} members={u.members} onDelete={tidy ? setDelTarget : undefined} /> : <ProjectCard key={u.key} data={u.members[0]} onDelete={tidy ? setDelTarget : undefined} />
 
   // 事業の並び（登録している事業 → 未分類）。案件がある事業だけ、絞り込みの候補に出す
   const businessNames = [...BUSINESSES, UNCLASSIFIED]
@@ -190,7 +193,18 @@ export default function PjbHomePage() {
               {(Object.keys(SORT_LABELS) as SortKey[]).map(k => <option key={k} value={k}>{SORT_LABELS[k]}</option>)}
             </select>
           </label>
+          <button
+            onClick={() => setTidy(t => !t)}
+            className={`text-[13px] px-3 py-1.5 rounded-lg border whitespace-nowrap sm:ml-auto ${tidy ? 'bg-rose-50 border-rose-300 text-rose-700 font-medium' : 'bg-white border-slate-200 text-slate-600'}`}
+          >
+            {tidy ? '整理をやめる' : '案件を整理（削除）'}
+          </button>
         </div>
+        {tidy && (
+          <p className="text-[12.5px] text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2 mb-3">
+            整理モードです。各案件の「削除」を押すと、その案件の予算・発注・支払・スケジュールがすべて消えます（元に戻せません）。削除の前に、確認が2回出ます。
+          </p>
+        )}
 
         {loading && <p className="text-center text-[14px] text-slate-400 py-10">読み込み中…</p>}
         {!loading && filtered.length === 0 && (
@@ -223,6 +237,22 @@ export default function PjbHomePage() {
         )}
       </main>
 
+      {delTarget && (
+
+        <DeleteProjectModal
+
+          projectId={delTarget.id}
+
+          projectName={delTarget.name}
+
+          onClose={() => setDelTarget(null)}
+
+          onDeleted={() => { setDelTarget(null); load() }}
+
+        />
+
+      )}
+
       {showNew && <NewProjectModal onClose={() => setShowNew(false)} onCreated={(id) => router.push(`/pjb/${id}`)} />}
     </div>
     </TopShell>
@@ -236,7 +266,7 @@ const STATUS_PILL: Record<Project['status'], string> = {
   '保留': 'bg-amber-50 text-amber-700 border-amber-200',
 }
 
-function ProjectCard({ data }: { data: ProjectCardData }) {
+function ProjectCard({ data, onDelete }: { data: ProjectCardData; onDelete?: (t: { id: string; name: string }) => void }) {
   const { project } = data
   const over = data.remaining < 0
   const tone = over ? 'border-rose-300' : 'border-slate-200'
@@ -259,6 +289,7 @@ function ProjectCard({ data }: { data: ProjectCardData }) {
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          {onDelete && <DeleteChip onClick={() => onDelete({ id: project.id, name: project.name })} />}
           {gapStatus === 'ok' && <Badge tone="good">予実1%以内</Badge>}
           {(gapStatus === 'over' || gapStatus === 'under') && <Badge tone={gapStatus === 'over' ? 'danger' : 'warning'}>予実1%超</Badge>}
           {over && <Badge tone="danger">超過</Badge>}
@@ -323,7 +354,7 @@ const businessOrder = (name: string) => { const i = (BUSINESSES as readonly stri
 
 const uniqueNames = (names: string[]) => Array.from(new Set(names))
 
-function GroupCard({ members }: { members: ProjectCardData[] }) {
+function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete?: (t: { id: string; name: string }) => void }) {
   const first = members[0]
   const sum = (f: (c: ProjectCardData) => number) => members.reduce((s, c) => s + f(c), 0)
   const remaining = sum(c => c.remaining)
@@ -384,11 +415,25 @@ function GroupCard({ members }: { members: ProjectCardData[] }) {
               <span className="ml-auto tabular-nums text-slate-700">{formatYen(c.executionBudget)}</span>
               {st === 'ok' && <Badge tone="good">予実1%以内</Badge>}
               {(st === 'over' || st === 'under') && <Badge tone={st === 'over' ? 'danger' : 'warning'}>予実1%超</Badge>}
+              {onDelete && <DeleteChip onClick={() => onDelete({ id: c.project.id, name: `${c.project.name} ${periodLabelOf(c.project) || ''}`.trim() })} />}
             </Link>
           )
         })}
       </div>
     </div>
+  )
+}
+
+// 整理モードで出す「削除」ボタン（カード全体がリンクなので、押してもページは開かない）
+function DeleteChip({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={e => { e.preventDefault(); e.stopPropagation(); onClick() }}
+      className="text-[12px] px-2 py-0.5 rounded-full border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 whitespace-nowrap"
+    >
+      削除
+    </button>
   )
 }
 

@@ -6,8 +6,8 @@ import { supabase } from '@/lib/supabase'
 
 // 案件を完全に削除する。誤操作を防ぐため、確認を2回（このダイアログ → もう一度の確認）出す。
 export default function DeleteProjectModal({
-  projectId, projectName, onClose,
-}: { projectId: string; projectName: string; onClose: () => void }) {
+  projectId, projectName, onClose, onDeleted,
+}: { projectId: string; projectName: string; onClose: () => void; onDeleted?: () => void }) {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -21,6 +21,7 @@ export default function DeleteProjectModal({
     // 予算・発注・支払・投資家・スケジュール・操作履歴などは、案件に紐づいて一緒に削除される
     const { error: err } = await supabase.from('pjb_projects').delete().eq('id', projectId)
     if (err) { setError(`削除に失敗しました：${err.message}`); setBusy(false); return }
+    if (onDeleted) { onDeleted(); return }   // 一覧から消したときは、その場で一覧を更新する
     router.push('/pjb')
   }
 
