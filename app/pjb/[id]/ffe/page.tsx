@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation'
 import Shell from '../../components/Shell'
 import { supabase } from '@/lib/supabase'
 import { formatYen } from '@/lib/pjb/format'
-import { periodName, periodLabelOf } from '@/lib/pjb/periods'
+import { periodName, periodLabelOf, displayPeriodName } from '@/lib/pjb/periods'
 import { isCommitEnter } from '../../components/ui'
 import {
   FFE_CATEGORIES, FFE_STATUSES, FFE_ORDERERS, FFE_ROOM_COMMON, blankItem, counted, lineIncl, exclOf, sumItems, summarize, warningsFor, investorView,
@@ -593,14 +593,14 @@ export default function FfePage() {
   }
 
   const exportCsv = () => {
-    const nm = project ? periodName(project.name, periodLabelOf(project)) : 'FFE'
+    const nm = project ? displayPeriodName(project) : 'FFE'
     if (view === 'internal') downloadText(`FFE発注リスト_${nm}_社内用.csv`, internalCsv(ordered))
     else downloadText(`FFE発注リスト_${nm}_投資家用.csv`, investorCsv(ordered, iv))
   }
 
   if (notFound) return <div className="p-8 text-center text-slate-400 text-[14px]">プロジェクトが見つかりません</div>
   if (loading || !project) return <Shell projectId={id} active="ffe" wide><p className="text-center text-[14px] text-slate-400 py-10">読み込み中…</p></Shell>
-  const projName = periodName(project.name, periodLabelOf(project))
+  const projName = displayPeriodName(project)
   // URL確認日の列は、SQLパッチ029が済んでいるときだけ出す
   const hasCheck = items.length === 0 || 'checked_at' in items[0]
   const missingImages = items.filter(i => !i.image_url && autoFetchable(i.url)).length   // 自動で取れる（Amazon以外でURLがある）画像なしの品目

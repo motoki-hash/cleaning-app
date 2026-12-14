@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import TopShell from '../components/TopShell'
-import { periodLabelOf } from '@/lib/pjb/periods'
+import { periodLabelOf, displayNameOf } from '@/lib/pjb/periods'
 import { normalizeBusiness, BUSINESSES, UNCLASSIFIED } from '@/lib/pjb/constants'
 import { hasBudgetKpi } from '@/lib/pjb/calc'
 import { useProjectCards } from '@/lib/pjb/useProjectCards'
@@ -492,7 +492,7 @@ export default function MeetingPage() {
                       <Fragment key={unit[0].p.group_id ?? unit[0].p.id}>
                         {grouped && (
                           <tr className="border-b border-slate-100">
-                            <td colSpan={COLS} className="pl-3 pr-3 pt-2.5 pb-0.5 text-[13px] font-semibold text-slate-900">{unit[0].p.name}<span className="ml-2 text-[12px] font-normal text-slate-400">{unit.length}期{flat ? `・${normalizeBusiness(unit[0].p.business)}` : ''}</span></td>
+                            <td colSpan={COLS} className="pl-3 pr-3 pt-2.5 pb-0.5 text-[13px] font-semibold text-slate-900">{displayNameOf(unit[0].p)}<span className="ml-2 text-[12px] font-normal text-slate-400">{unit.length}期{flat ? `・${normalizeBusiness(unit[0].p.business)}` : ''}</span></td>
                           </tr>
                         )}
                         {unit.map(r => renderRow(r, grouped))}

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { displayNameOf } from '@/lib/pjb/periods'
 import TopShell from '../components/TopShell'
 import { supabase } from '@/lib/supabase'
 import { formatDateTime, formatYen } from '@/lib/pjb/format'
@@ -165,14 +166,14 @@ function Inbox({ version, onMsg }: { version: number; onMsg: (m: { tone: 'ok' | 
   const load = useCallback(async () => {
     const [b, p] = await Promise.all([
       supabase.from('pjb_mf_billings').select('mf_id, billing_number, title, memo, note, partner_name, billing_date, amount_incl, payment_status, project_id, ignored, assign_source').order('billing_date', { ascending: false, nullsFirst: false }).range(0, 999),
-      supabase.from('pjb_projects').select('id, name, period_no, period_label, business').order('name').range(0, 999),
+      supabase.from('pjb_projects').select('id, name, hotel_name, property_name, period_no, period_label, business').order('name').range(0, 999),
     ])
     if (b.error) { setReady(false); setRows([]); return }
     setReady(true); setRows((b.data || []) as Billing[]); setProjects((p.data || []) as ProjectLite[])
   }, [])
   useEffect(() => { load() }, [load, version])
 
-  const label = (p: ProjectLite) => `${p.name}${p.period_label ? ` ${p.period_label}` : p.period_no ? ` ${p.period_no}期` : ''}`
+  const label = (p: ProjectLite) => `${displayNameOf(p)}${p.period_label ? ` ${p.period_label}` : p.period_no ? ` ${p.period_no}期` : ''}`
   // 同じ取引先の請求書が、すでに入っている案件を、先頭の候補にする
   const candidates = useMemo(() => {
     const m = new Map<string, Set<string>>()

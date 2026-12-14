@@ -15,6 +15,12 @@ export type PeriodInfo = {
 
 // 画面に出す名前（期があるときは「案件名 2期」）
 export const periodName = (name: string, label?: string | null) => (label ? `${name} ${label}` : name)
+// 画面に出す案件の名前：ホテル名が基本。ホテル名がなければ物件名、どちらもなければ案件名（最初に作るときの名前）
+export const displayNameOf = (p: { name: string; hotel_name?: string | null; property_name?: string | null }) =>
+  (p.hotel_name ?? '').trim() || (p.property_name ?? '').trim() || p.name
+// 期の名前をつけた表示名（例：illi Hotels Asakusa 2期）
+export const displayPeriodName = (p: { name: string; hotel_name?: string | null; property_name?: string | null; period_no?: number | null; period_label?: string | null }) =>
+  periodName(displayNameOf(p), p.period_label)
 export const periodLabelOf = (p: { period_no?: number | null; period_label?: string | null }) => p.period_label || (p.period_no ? `${p.period_no}期` : '')
 
 // 期の並び順：売上計上月の早い順。月が未設定の期は後ろに、同じ月・未設定どうしは期の番号の順

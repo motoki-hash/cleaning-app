@@ -1,6 +1,6 @@
 'use client'
 
-import { periodName } from '@/lib/pjb/periods'
+import { periodName, displayPeriodName } from '@/lib/pjb/periods'
 import { useMeetingData } from '@/lib/pjb/meeting'
 import { phaseAgree, MEETING_PHASES_OF_RESOURCE } from '@/lib/pjb/phaseMap'
 import Link from 'next/link'
@@ -244,7 +244,7 @@ export default function LoadView({
                   <ul className="grid gap-1">
                     {comp.unscheduled.map(p => (
                       <li key={p.id} className="flex flex-wrap gap-x-2">
-                        <Link href={`/pjb/${p.id}/schedule`} className="text-blue-700 hover:underline">{periodName(p.name, p.period_label)}</Link>
+                        <Link href={`/pjb/${p.id}/schedule`} className="text-blue-700 hover:underline">{displayPeriodName(p)}</Link>
                         <span className="text-slate-500">{comp.timelines.get(p.id)!.reasons.join('／')}</span>
                       </li>
                     ))}
@@ -257,7 +257,7 @@ export default function LoadView({
                   <ul className="grid gap-1">
                     {comp.unassigned.map(u => (
                       <li key={u.project.id} className="flex flex-wrap gap-x-2">
-                        <Link href={`/pjb/${u.project.id}`} className="text-blue-700 hover:underline">{periodName(u.project.name, u.project.period_label)}</Link>
+                        <Link href={`/pjb/${u.project.id}`} className="text-blue-700 hover:underline">{displayPeriodName(u.project)}</Link>
                         <span className="text-slate-500">{u.roles.join('・')}</span>
                       </li>
                     ))}
@@ -399,7 +399,7 @@ function Gantt({ projects, timelines, months }: { projects: ProjectRow[]; timeli
             const agree = phaseAgree(nowPh, mtg)
             return (
               <tr key={p.id}>
-                <td className="sticky left-0 bg-white z-10 px-2 py-0.5 whitespace-nowrap max-w-[16rem] truncate"><Link href={`/pjb/${p.id}/schedule`} className="text-slate-800 hover:underline">{periodName(p.name, p.period_label)}</Link></td>
+                <td className="sticky left-0 bg-white z-10 px-2 py-0.5 whitespace-nowrap max-w-[16rem] truncate"><Link href={`/pjb/${p.id}/schedule`} className="text-slate-800 hover:underline">{displayPeriodName(p)}</Link></td>
                 <td className="px-2 py-0.5 whitespace-nowrap text-[11.5px]" title={nowPh && mtg ? `この表：${PHASE_SHORT[nowPh]}（会議の${MEETING_PHASES_OF_RESOURCE[nowPh].join('・')}に相当）／全体会議：${mtg}` : ''}>
                   {agree === null ? <span className="text-slate-400">判定不可</span>
                     : agree ? <span className="text-slate-500">一致（{mtg}）</span>

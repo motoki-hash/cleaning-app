@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation'
 import Shell from '../../components/Shell'
 import { KpiCard, SectionTitle } from '../../components/ui'
 import { useProjectCards, type ProjectCardData } from '@/lib/pjb/useProjectCards'
-import { periodLabelOf } from '@/lib/pjb/periods'
+import { periodLabelOf, displayNameOf } from '@/lib/pjb/periods'
 import { budgetGapStatus, hasBudgetKpi, BUDGET_KPI_RATE } from '@/lib/pjb/calc'
 import { fiscalYearOf, currentFiscal } from '@/lib/pjb/fiscal'
 import { formatYen, formatSignedYen, formatPercent } from '@/lib/pjb/format'
@@ -58,7 +58,7 @@ export default function AllPeriodsPage() {
   return (
     <Shell projectId={id} projectName={me.project.name} projectStatus={me.project.status} active="all">
       <div className="mb-4">
-        <h1 className="text-[20px] font-bold text-slate-900">{me.project.name}　全期の合計</h1>
+        <h1 className="text-[20px] font-bold text-slate-900">{displayNameOf(me.project)}　全期の合計</h1>
         <p className="text-[13px] text-slate-500 mt-1">{members.length}期の合計です。期ごとの詳細は、上の「1期・2期」で切り替えて見られます。</p>
       </div>
 

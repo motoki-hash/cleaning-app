@@ -9,7 +9,7 @@ import { useProjectCards } from '@/lib/pjb/useProjectCards'
 import { paySummary, type SalesInvoice } from '@/lib/pjb/recognition'
 import { reconState, RECON_LABEL, RECON_CLS, RECON_ORDER, type ReconState } from '@/lib/pjb/reconcile'
 import { formatYen, formatSignedYen } from '@/lib/pjb/format'
-import { periodLabelOf } from '@/lib/pjb/periods'
+import { periodLabelOf, displayNameOf } from '@/lib/pjb/periods'
 
 // 全案件の、売上と請求書の突合（BNS売上 と 請求済み・税抜）。確認が必要な案件が、上に並ぶ。
 const monthText = (d: string | null | undefined) => (d ? `${d.slice(0, 4)}年${Number(d.slice(5, 7))}月` : '未設定')
@@ -38,7 +38,7 @@ export default function ReconcilePage() {
 
   const months = useMemo(() => Array.from(new Set(rows.map(r => r.c.project.sales_month || ''))).sort(), [rows])
   const shown = useMemo(() => rows
-    .filter(r => (state === 'all' || r.st === state) && (!month || (r.c.project.sales_month || '') === month) && (!q || r.c.project.name.includes(q)))
+    .filter(r => (state === 'all' || r.st === state) && (!month || (r.c.project.sales_month || '') === month) && (!q || [r.c.project.name, r.c.project.hotel_name, r.c.project.property_name].some(x => (x ?? '').includes(q))))
     .sort((a, b) => (b.overdue > 0 ? 1 : 0) - (a.overdue > 0 ? 1 : 0) || RECON_ORDER[a.st] - RECON_ORDER[b.st] || Math.abs(b.unbilled) - Math.abs(a.unbilled)), [rows, state, month, q])
 
   const counts = useMemo(() => {
@@ -86,7 +86,7 @@ export default function ReconcilePage() {
                 </tr>
                 {shown.map(r => (
                   <tr key={r.c.project.id} className="border-t border-slate-100 hover:bg-slate-50">
-                    <td className="px-3 py-2"><Link href={`/pjb/${r.c.project.id}/recognition`} className="text-blue-600 hover:underline">{r.c.project.name}{periodLabelOf(r.c.project) ? ` ${periodLabelOf(r.c.project)}` : ''}</Link></td>
+                    <td className="px-3 py-2"><Link href={`/pjb/${r.c.project.id}/recognition`} className="text-blue-600 hover:underline">{displayNameOf(r.c.project)}{periodLabelOf(r.c.project) ? ` ${periodLabelOf(r.c.project)}` : ''}</Link></td>
                     <td className="px-3 py-2 whitespace-nowrap text-slate-600">{monthText(r.c.project.sales_month)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatYen(r.sales)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{formatYen(r.invoiced)}{r.count > 0 && <span className="text-[11px] text-slate-400 ml-1">{r.count}通</span>}</td>

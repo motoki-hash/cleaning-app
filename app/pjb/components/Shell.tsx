@@ -15,7 +15,7 @@ import { authState } from '@/lib/pjb/authState'
 import { getUndoHandlers, useUndoHandlers } from '@/lib/pjb/undo'
 
 // ページを切り替えてもサイドメニューが一瞬消えないように、確認済みの状態と案件名・ステータスを覚えておく
-const shellInfo = new Map<string, { name?: string; status?: ProjectStatus }>()
+const shellInfo = new Map<string, { name?: string; status?: ProjectStatus; hotel?: string; property?: string }>()
 
 const TABS = [
   { key: 'dashboard', label: 'ダッシュボード', href: '', group: '全体' },
@@ -100,7 +100,21 @@ export default function Shell({
   const [showQuickAdd, setShowQuickAdd] = useState(false)
   const [checked, setChecked] = useState(authState.checked)
   const [status, setStatus] = useState<ProjectStatus | undefined>(projectStatus ?? shellInfo.get(projectId)?.status)
-  const [name, setName] = useState(projectName ?? shellInfo.get(projectId)?.name)
+  const [rawName, setRawName] = useState(projectName ?? shellInfo.get(projectId)?.name)
+  // 左上に出す名前は、ホテル名が基本。なければ物件名、どちらもなければ案件名
+  const [hotel, setHotel] = useState(shellInfo.get(projectId)?.hotel ?? '')
+  const [property, setProperty] = useState(shellInfo.get(projectId)?.property ?? '')
+  const name = rawName ? (hotel || property || rawName) : rawName
+  useEffect(() => {
+    let alive = true
+    supabase.from('pjb_projects').select('hotel_name,property_name').eq('id', projectId).maybeSingle().then(({ data }) => {
+      if (!alive || !data) return   // 列がまだない（SQL実行前）ときは、案件名のまま
+      const h = (data.hotel_name ?? '').trim(), pr = (data.property_name ?? '').trim()
+      setHotel(h); setProperty(pr)
+      shellInfo.set(projectId, { ...shellInfo.get(projectId), hotel: h, property: pr })
+    })
+    return () => { alive = false }
+  }, [projectId])
   const undoH = useUndoHandlers()
 
   // ⌘Z（Ctrl+Z）で元に戻す／⌘⇧Z（Ctrl+Y）でやり直す。入力欄の中では、文字の取り消しを優先する
@@ -122,18 +136,33 @@ export default function Shell({
   }, [])
 
   useEffect(() => { if (projectStatus) { setStatus(projectStatus); shellInfo.set(projectId, { ...shellInfo.get(projectId), status: projectStatus }) } }, [projectStatus, projectId])
-  useEffect(() => { if (projectName) { setName(projectName); shellInfo.set(projectId, { ...shellInfo.get(projectId), name: projectName }) } }, [projectName, projectId])
+  useEffect(() => { if (projectName) { setRawName(projectName); shellInfo.set(projectId, { ...shellInfo.get(projectId), name: projectName }) } }, [projectName, projectId])
 
   const renameProject = async (next: string) => {
     const prev = name
-    setName(next)
-    const message = await renameGroup(projectId, next)   // 期がある案件は、全ての期の名前をそろえる
+    const value = next.trim()
+    if (!value) return
+    // 左上の名前の元になっている欄を直す：ホテル名があればホテル名、なければ物件名、どちらもなければ案件名（これまでどおり）
+    if (hotel || property) {
+      const col = hotel ? 'hotel_name' : 'property_name'
+      const label = hotel ? 'ホテル名' : '物件名'
+      const setter = hotel ? setHotel : setProperty
+      setter(value)
+      const { error } = await supabase.from('pjb_projects').update({ [col]: value }).eq('id', projectId)
+      if (error) { setter(prev ?? ''); alert(`${label}の変更に失敗しました：${error.message}`); return }
+      shellInfo.set(projectId, { ...shellInfo.get(projectId), [hotel ? 'hotel' : 'property']: value })
+      await logActivity({ projectId, action: 'update', entityType: 'project', entityLabel: label, before: prev ?? '', after: value })
+      onQuickAdded?.()
+      return
+    }
+    setRawName(value)
+    const message = await renameGroup(projectId, value)   // 期がある案件は、全ての期の名前をそろえる
     if (message) {
-      setName(prev)
+      setRawName(prev)
       alert(`物件名の変更に失敗しました：${message}`)
       return
     }
-    await logActivity({ projectId, action: 'update', entityType: 'project', entityLabel: '物件名', before: prev, after: next })
+    await logActivity({ projectId, action: 'update', entityType: 'project', entityLabel: '物件名', before: prev ?? '', after: value })
     onQuickAdded?.()
   }
 

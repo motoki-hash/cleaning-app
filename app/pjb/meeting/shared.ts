@@ -1,4 +1,4 @@
-import { periodLabelOf } from '@/lib/pjb/periods'
+import { periodLabelOf, displayNameOf } from '@/lib/pjb/periods'
 import { isPendingKind, type Freshness, type Risk, type StatusUpdate, type openDateOf } from '@/lib/pjb/meeting'
 import type { Project } from '@/lib/pjb/types'
 
@@ -15,7 +15,7 @@ export type Row = {
 }
 
 export const BIZ_COLOR: Record<string, string> = { 'illi Stays & Hotels': '#008CE3', 'Kyo Residence': '#796EFF', 'Setup Office': '#059669' }
-export const nameOf = (p: Project) => `${p.name}${periodLabelOf(p) ? ` ${periodLabelOf(p)}` : ''}`
+export const nameOf = (p: Project) => `${displayNameOf(p)}${periodLabelOf(p) ? ` ${periodLabelOf(p)}` : ''}`
 export const md = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}` }
 export const todayYmd = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 export const daysSince = (iso: string | null | undefined, now: Date = new Date()) => {
