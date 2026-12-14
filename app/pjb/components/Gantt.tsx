@@ -76,7 +76,6 @@ export default function Gantt({ leftCols, rows, cols, groups, bars, minCw, onBar
   const cw = Math.max(minCw, avail > 0 ? Math.floor((avail - leftW - 2) / cols.length) : minCw)
   const compact = cw < 34
   const trackW = cols.length * cw
-  const lines = `repeating-linear-gradient(to right, transparent 0, transparent ${cw - 1}px, #e2e8f0 ${cw - 1}px, #e2e8f0 ${cw}px)`
 
   const startBarDrag = (e: React.PointerEvent, bar: GanttBar, mode: 'move' | 'l' | 'r') => {
     e.stopPropagation()
@@ -293,6 +292,8 @@ export default function Gantt({ leftCols, rows, cols, groups, bars, minCw, onBar
                 : { left: i * cw, width: cw }}
             />
           ))}
+          {/* 週（日）ごとの縦線。背景画像（グラデーション）だと、ブラウザの拡大・縮小で消えることがあるため、実際の線の要素で描く */}
+          {cols.map((_, i) => <div key={`vl${i}`} className="absolute top-0 bottom-0 w-px" style={{ left: (i + 1) * cw - 1, background: '#d5dde8' }} />)}
           {(bands ?? []).filter(bd => bd.start < cols.length).map(bd => (
             <div key={bd.id} className="absolute top-0 bottom-0 flex items-center justify-center text-[13px] font-bold text-slate-800"
               style={{ left: bd.start * cw, width: Math.min(bd.len, cols.length - bd.start) * cw, background: bd.fill }}>
@@ -354,7 +355,7 @@ export default function Gantt({ leftCols, rows, cols, groups, bars, minCw, onBar
               </div>
               <div
                 className={`relative ${bandMode ? 'cursor-cell' : 'cursor-crosshair'}`}
-                style={{ width: trackW, backgroundImage: lines }}
+                style={{ width: trackW }}
                 onPointerDown={e => startCreate(e, row.id)}
               >
                 {selectedCell && selectedCell.rowId === row.id && !creating && (
