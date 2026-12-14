@@ -86,9 +86,9 @@ export default function MfPage() {
   const ready = st && st.missing.length === 0 && st.tableReady
   return (
     <TopShell active="mf">
-      <div className="max-w-3xl mx-auto px-4 py-5 pb-24">
+      <div className="max-w-6xl mx-auto px-4 py-5 pb-24">
         <h1 className="text-[20px] font-semibold text-slate-900 mb-1">マネーフォワード クラウド請求書の連携</h1>
-        <p className="text-[13px] text-slate-500 mb-4">マネーフォワード クラウド請求書で作った請求書を、アプリの売上請求に取り込むための設定です。請求書は「読むだけ」で、作成や変更はしません。</p>
+        <p className="text-[13px] text-slate-500 mb-4 max-w-3xl">マネーフォワード クラウド請求書で作った請求書を、アプリの売上請求に取り込むための設定です。請求書は「読むだけ」で、作成や変更はしません。</p>
 
         {msg && <div className={`mb-4 rounded-lg border px-3 py-2 text-[13px] ${msg.tone === 'ok' ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-rose-300 bg-rose-50 text-rose-800'}`}>{msg.text}</div>}
 
@@ -131,7 +131,7 @@ export default function MfPage() {
           </div>
         )}
 
-        <div className="mt-6 rounded-xl border border-slate-200 bg-white p-4 text-[12.5px] text-slate-600 grid gap-1.5">
+        <div className="mt-6 max-w-3xl rounded-xl border border-slate-200 bg-white p-4 text-[12.5px] text-slate-600 grid gap-1.5">
           <div className="text-[13px] font-semibold text-slate-800">利用規約に沿った使い方</div>
           <p>・読み取り専用の権限（<code className="px-1 bg-slate-100 rounded">mfc/invoice/data.read</code>）だけを使います。</p>
           <p>・取得した請求書の情報は、この会社の売上請求の管理にだけ使い、ほかの目的や、会社の外には出しません。</p>
@@ -218,16 +218,16 @@ function Inbox({ version, onMsg }: { version: number; onMsg: (m: { tone: 'ok' | 
                 return (
                   <tr key={r.mf_id} className="border-t border-slate-100 align-top">
                     <td className="px-2 py-1.5 whitespace-nowrap">{r.billing_date ?? '—'}</td>
-                    <td className="px-2 py-1.5">{r.partner_name || '—'}</td>
-                    <td className="px-2 py-1.5 max-w-[16rem]"><div className="truncate" title={r.title}>{r.title || '（件名なし）'}</div>{r.memo && <div className="truncate text-slate-400" title={r.memo}>{r.memo}</div>}</td>
+                    <td className="px-2 py-1.5 whitespace-nowrap">{r.partner_name || '—'}</td>
+                    <td className="px-2 py-1.5 max-w-[22rem] min-w-[12rem]"><div className="truncate" title={r.title}>{r.title || '（件名なし）'}</div>{r.memo && <div className="truncate text-slate-400" title={r.memo}>{r.memo}</div>}</td>
                     <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{formatYen(r.amount_incl)}</td>
                     <td className="px-2 py-1.5 whitespace-nowrap">{r.payment_status === '入金済み' ? '入金済' : '未入金'}</td>
                     <td className="px-2 py-1.5">
                       {view === 'linked' ? (
-                        <div className="w-52"><a href={`/pjb/${r.project_id}/recognition`} className="text-blue-600 hover:underline">{projects.find(p => p.id === r.project_id) ? label(projects.find(p => p.id === r.project_id)!) : '（案件）'}</a>
+                        <div className="min-w-[14rem]"><a href={`/pjb/${r.project_id}/recognition`} className="text-blue-600 hover:underline">{projects.find(p => p.id === r.project_id) ? label(projects.find(p => p.id === r.project_id)!) : '（案件）'}</a>
                           <div className="text-[11px] text-slate-400">{r.assign_source === 'manual' ? '人が割り当て' : '請求書コードで自動'}</div></div>
                       ) : view === 'inbox' ? (
-                        <select value={pick[r.mf_id] ?? ''} onChange={e => setPick({ ...pick, [r.mf_id]: e.target.value })} className="px-1.5 py-1 rounded-md border border-slate-300 text-[12.5px] bg-white w-52">
+                        <select value={pick[r.mf_id] ?? ''} onChange={e => setPick({ ...pick, [r.mf_id]: e.target.value })} className="px-1.5 py-1 rounded-md border border-slate-300 text-[12.5px] bg-white w-64">
                           <option value="">案件を選ぶ</option>
                           {cand && <optgroup label="同じ取引先の請求書がある案件">{sorted.filter(p => cand.has(p.id)).map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}</optgroup>}
                           <optgroup label="すべての案件">{sorted.filter(p => !cand?.has(p.id)).map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}</optgroup>
