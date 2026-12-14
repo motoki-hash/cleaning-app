@@ -10,7 +10,7 @@ import { formatDateTime } from '@/lib/pjb/format'
 
 type Status = {
   missing: string[]; tableReady: boolean; connected: boolean
-  diag?: { rowFound: boolean; dbError: string | null; supabaseHost: string }
+  diag?: { rowFound: boolean; dbError: string | null; supabaseHost: string; keyKind?: string; projectCount?: number | null; connCount?: number | null }
   info: { scope: string | null; connected_by: string | null; connected_at: string; expires_at: string | null; last_sync_at: string | null; last_sync_note: string | null } | null
 }
 
@@ -96,7 +96,7 @@ export default function MfPage() {
             </div>
             {st.info?.last_sync_at && <div className="text-[12.5px] text-slate-500">最後の取り込み：{formatDateTime(st.info.last_sync_at)}　{st.info.last_sync_note ?? ''}</div>}
 
-            {!st.connected && st.diag && <div className="text-[11.5px] text-slate-400">診断：行 {st.diag.rowFound ? 'あり' : 'なし'}／エラー {st.diag.dbError ?? 'なし'}／接続先 {st.diag.supabaseHost}</div>}
+            {!st.connected && st.diag && <div className="text-[11.5px] text-slate-400">診断：行 {st.diag.rowFound ? 'あり' : 'なし'}／エラー {st.diag.dbError ?? 'なし'}／接続先 {st.diag.supabaseHost}／鍵 {st.diag.keyKind}／案件の表 {st.diag.projectCount ?? '—'}件／接続の表 {st.diag.connCount ?? '—'}件</div>}
 
             <div className="flex gap-2">
               <button disabled={!ready || busy} onClick={connect} className="px-3.5 py-1.5 rounded-md bg-blue-600 text-white text-[13px] font-medium disabled:opacity-40">{st.connected ? '連携をやり直す' : '連携を許可する（マネーフォワードへ移動）'}</button>
