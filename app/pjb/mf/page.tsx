@@ -108,8 +108,11 @@ export default function MfPage() {
 
         {probe && (
           <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
-            <div className="text-[13px] font-semibold text-slate-800 mb-1">接続のテストの結果（項目の名前と件数だけ。請求書の中身は含みません）</div>
-            <pre className="text-[11.5px] leading-snug bg-slate-50 rounded-md p-3 overflow-auto max-h-[480px] whitespace-pre-wrap">{probe}</pre>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <div className="text-[13px] font-semibold text-slate-800">接続のテストの結果（項目の名前と件数だけ。請求書の中身は含みません）</div>
+              <button onClick={() => { navigator.clipboard?.writeText(probe).then(() => setMsg({ tone: 'ok', text: '結果をコピーしました' })) }} className="shrink-0 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-[12.5px] text-slate-700 hover:bg-slate-50">全部コピー</button>
+            </div>
+            <pre className="text-[11.5px] leading-snug bg-slate-50 rounded-md p-3 overflow-x-auto whitespace-pre-wrap">{probe}</pre>
           </div>
         )}
 
