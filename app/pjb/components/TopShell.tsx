@@ -19,6 +19,7 @@ export const TOP_TABS = [
   { key: 'fy', label: '年度の売上分析', href: '/pjb/fy', icon: 'fy' },
   { key: 'resources', label: 'リソース管理', href: '/pjb/resources', icon: 'resources' },
   { key: 'completeness', label: '入力状況', href: '/pjb/completeness', icon: 'completeness' },
+  { key: 'reconcile', label: '請求の突合', href: '/pjb/reconcile', icon: 'budget' },
   { key: 'mf', label: '請求書の取り込み', href: '/pjb/mf', icon: 'payments' },
   { key: 'members', label: 'メンバー', href: '/pjb/members', icon: 'investors' },
 ] as const

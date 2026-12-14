@@ -10,6 +10,7 @@ import { logActivity } from '@/lib/pjb/activity'
 import { currentMemberName } from '@/lib/pjb/member'
 import { formatYen, formatSignedYen } from '@/lib/pjb/format'
 import { invoiceCodeOf } from '@/lib/pjb/mfCode'
+import ReconStrip from '../../components/ReconStrip'
 import { recognitionSummary, monthOfDate, inclOf, paySummary, payState, PAY_LABEL, type PayState, type SalesInvoice } from '@/lib/pjb/recognition'
 
 const BUCKET = 'pjb-files'   // 書類機能と同じ、非公開の保存先
@@ -94,6 +95,8 @@ export default function RecognitionPage() {
           経理会社に共有した内容と違っていないか確認してください。
         </Notice>
       ) : null}
+
+      <ReconStrip sales={sum.sales} invoicedExcl={sum.invoicedExcl} receivedIncl={pay.received} />
 
       <SectionTitle>計上 <span className="text-[12px] font-normal text-slate-400 ml-1">金額はすべて税別・BNS予算の項目だけ（BNS外予算は入りません）</span></SectionTitle>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
