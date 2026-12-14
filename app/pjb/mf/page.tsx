@@ -146,7 +146,7 @@ export default function MfPage() {
 }
 
 
-type Billing = { mf_id: string; billing_number: string; title: string; memo: string; partner_name: string; billing_date: string | null; amount_incl: number; payment_status: string; project_id: string | null; ignored: boolean }
+type Billing = { mf_id: string; billing_number: string; title: string; memo: string; partner_name: string; billing_date: string | null; amount_incl: number; payment_status: string; project_id: string | null; ignored: boolean; assign_source: string }
 type ProjectLite = { id: string; name: string; period_no: number | null; period_label: string | null; business: string | null }
 
 // 取り込み箱：請求書コードで案件が決まらなかった請求書。人が案件を選んで割り当てる（または「対象外」にする）
@@ -154,7 +154,7 @@ function Inbox({ version, onMsg }: { version: number; onMsg: (m: { tone: 'ok' | 
   const [rows, setRows] = useState<Billing[] | null>(null)
   const [projects, setProjects] = useState<ProjectLite[]>([])
   const [ready, setReady] = useState(true)
-  const [view, setView] = useState<'inbox' | 'ignored'>('inbox')
+  const [view, setView] = useState<'inbox' | 'linked' | 'ignored'>('inbox')
   const [q, setQ] = useState('')
   const [limit, setLimit] = useState(30)
   const [pick, setPick] = useState<Record<string, string>>({})
@@ -162,7 +162,7 @@ function Inbox({ version, onMsg }: { version: number; onMsg: (m: { tone: 'ok' | 
 
   const load = useCallback(async () => {
     const [b, p] = await Promise.all([
-      supabase.from('pjb_mf_billings').select('mf_id, billing_number, title, memo, partner_name, billing_date, amount_incl, payment_status, project_id, ignored').order('billing_date', { ascending: false, nullsFirst: false }).range(0, 999),
+      supabase.from('pjb_mf_billings').select('mf_id, billing_number, title, memo, partner_name, billing_date, amount_incl, payment_status, project_id, ignored, assign_source').order('billing_date', { ascending: false, nullsFirst: false }).range(0, 999),
       supabase.from('pjb_projects').select('id, name, period_no, period_label, business').order('name').range(0, 999),
     ])
     if (b.error) { setReady(false); setRows([]); return }
@@ -193,7 +193,8 @@ function Inbox({ version, onMsg }: { version: number; onMsg: (m: { tone: 'ok' | 
   const inbox = rows.filter(r => !r.project_id && !r.ignored)
   const ignored = rows.filter(r => r.ignored)
   const linked = rows.filter(r => r.project_id).length
-  const list = (view === 'inbox' ? inbox : ignored).filter(r => !q || `${r.partner_name} ${r.title} ${r.memo} ${r.billing_number}`.includes(q))
+  const linkedRows = rows.filter(r => r.project_id)
+  const list = (view === 'inbox' ? inbox : view === 'linked' ? linkedRows : ignored).filter(r => !q || `${r.partner_name} ${r.title} ${r.memo} ${r.billing_number}`.includes(q))
 
   return (
     <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
@@ -201,12 +202,12 @@ function Inbox({ version, onMsg }: { version: number; onMsg: (m: { tone: 'ok' | 
         <div className="text-[14px] font-semibold text-slate-800">取り込み箱</div>
         <div className="text-[12.5px] text-slate-500">案件に入った {linked}件／取り込み箱 {inbox.length}件／対象外 {ignored.length}件</div>
         <div className="ml-auto flex gap-1">
-          {(['inbox', 'ignored'] as const).map(v => <button key={v} onClick={() => { setView(v); setLimit(30) }} className={`px-2.5 py-1 rounded-md border text-[12.5px] ${view === v ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}`}>{v === 'inbox' ? '取り込み箱' : '対象外'}</button>)}
+          {(['inbox', 'linked', 'ignored'] as const).map(v => <button key={v} onClick={() => { setView(v); setLimit(30) }} className={`px-2.5 py-1 rounded-md border text-[12.5px] ${view === v ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}`}>{v === 'inbox' ? '取り込み箱' : v === 'linked' ? '案件に入った' : '対象外'}</button>)}
         </div>
       </div>
       <p className="text-[12px] text-slate-500 mb-2">請求書の「メモ」に、案件の請求書コード（売上請求の画面に出ます）を貼ると、自動で案件に入ります。コードがないものは、ここで案件を選んでください。</p>
       <input value={q} onChange={e => { setQ(e.target.value); setLimit(30) }} placeholder="取引先・件名で絞り込む" className="w-full max-w-xs px-2 py-1.5 rounded-md border border-slate-300 text-[13px] mb-2" />
-      {list.length === 0 ? <div className="text-[13px] text-slate-400 py-4 text-center">{view === 'inbox' ? '取り込み箱は、空です' : '対象外の請求書は、ありません'}</div> : (
+      {list.length === 0 ? <div className="text-[13px] text-slate-400 py-4 text-center">{view === 'inbox' ? '取り込み箱は、空です' : view === 'linked' ? '案件に入った請求書は、まだありません' : '対象外の請求書は、ありません'}</div> : (
         <div className="overflow-x-auto">
           <table className="min-w-full text-[12.5px]">
             <thead><tr className="text-slate-500 text-[12px] bg-slate-50">{['請求日', '取引先', '件名／メモ', '税込', '入金', '案件', ''].map(h => <th key={h} className="text-left font-medium px-2 py-1.5 whitespace-nowrap">{h}</th>)}</tr></thead>
@@ -222,7 +223,10 @@ function Inbox({ version, onMsg }: { version: number; onMsg: (m: { tone: 'ok' | 
                     <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{formatYen(r.amount_incl)}</td>
                     <td className="px-2 py-1.5 whitespace-nowrap">{r.payment_status === '入金済み' ? '入金済' : '未入金'}</td>
                     <td className="px-2 py-1.5">
-                      {view === 'inbox' ? (
+                      {view === 'linked' ? (
+                        <div className="w-52"><a href={`/pjb/${r.project_id}/recognition`} className="text-blue-600 hover:underline">{projects.find(p => p.id === r.project_id) ? label(projects.find(p => p.id === r.project_id)!) : '（案件）'}</a>
+                          <div className="text-[11px] text-slate-400">{r.assign_source === 'manual' ? '人が割り当て' : '請求書コードで自動'}</div></div>
+                      ) : view === 'inbox' ? (
                         <select value={pick[r.mf_id] ?? ''} onChange={e => setPick({ ...pick, [r.mf_id]: e.target.value })} className="px-1.5 py-1 rounded-md border border-slate-300 text-[12.5px] bg-white w-52">
                           <option value="">案件を選ぶ</option>
                           {cand && <optgroup label="同じ取引先の請求書がある案件">{sorted.filter(p => cand.has(p.id)).map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}</optgroup>}
@@ -231,7 +235,9 @@ function Inbox({ version, onMsg }: { version: number; onMsg: (m: { tone: 'ok' | 
                       ) : null}
                     </td>
                     <td className="px-2 py-1.5 whitespace-nowrap">
-                      {view === 'inbox' ? (<>
+                      {view === 'linked' ? (
+                        <button disabled={busyId === r.mf_id} onClick={() => { if (confirm('この案件から外して、取り込み箱に戻しますか？\n（メモに請求書コードが残っていると、次の取り込みで、また入ります）')) act(r.mf_id, { project_id: null }, '取り込み箱に戻しました') }} className="text-slate-400 hover:text-rose-600">外す</button>
+                      ) : view === 'inbox' ? (<>
                         <button disabled={!pick[r.mf_id] || busyId === r.mf_id} onClick={() => act(r.mf_id, { project_id: pick[r.mf_id] }, '案件に割り当てました')} className="px-2.5 py-1 rounded-md bg-blue-600 text-white text-[12.5px] disabled:opacity-40 mr-1.5">割り当てる</button>
                         <button disabled={busyId === r.mf_id} onClick={() => act(r.mf_id, { ignored: true }, '対象外にしました')} className="text-slate-400 hover:text-rose-600">対象外</button>
                       </>) : <button disabled={busyId === r.mf_id} onClick={() => act(r.mf_id, { ignored: false }, '取り込み箱に戻しました')} className="text-blue-600 hover:underline">取り込み箱に戻す</button>}
