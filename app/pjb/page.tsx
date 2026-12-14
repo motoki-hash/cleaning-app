@@ -111,7 +111,17 @@ function PlaceNames({ sub, address }: { sub?: string; address?: string }) {
   return (
     <div className="mt-1 leading-snug">
       {sub && <div className="text-[13px] text-slate-600 truncate">{sub}</div>}
-      {address && <div className="text-[12px] text-slate-500 break-words select-text cursor-text" onClick={e => { e.preventDefault(); e.stopPropagation() }}>{address}</div>}
+      {address && (
+        <div className="flex items-start gap-1.5 text-[12px] text-slate-500">
+          <span className="break-words select-text cursor-text min-w-0" onClick={e => { e.preventDefault(); e.stopPropagation() }}>{address}</span>
+          {/* カードはリンクの中なので、リンクを入れ子にせず、ボタンで地図を新しいタブで開く */}
+          <button type="button" title="Googleマップで開く" aria-label="Googleマップで開く"
+            onClick={e => { e.preventDefault(); e.stopPropagation(); window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address.replace(/^〒?\s*\d{3}-?\d{4}\s*/, ''))}`, '_blank', 'noopener,noreferrer') }}
+            className="shrink-0 mt-px text-slate-400 hover:text-blue-600">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg>
+          </button>
+        </div>
+      )}
     </div>
   )
 }
