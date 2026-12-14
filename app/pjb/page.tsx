@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -13,7 +13,8 @@ import { formatYen, formatSignedYen, formatPercent } from '@/lib/pjb/format'
 import { budgetGapStatus, hasBudgetKpi } from '@/lib/pjb/calc'
 import { periodLabelOf } from '@/lib/pjb/periods'
 import { useMeetingData } from '@/lib/pjb/meeting'
-import { useImageUrls } from '@/lib/pjb/projectImage'
+import { useImageUrls, uploadProjectImage } from '@/lib/pjb/projectImage'
+import { logActivity } from '@/lib/pjb/activity'
 import { useInvoiceCounts } from '@/lib/pjb/useInvoiceCounts'
 import { completenessRowsOf, type Missing } from '@/lib/pjb/completeness'
 import { MoneyInput } from './components/ui'
@@ -35,15 +36,62 @@ const GapChip = ({ id }: { id: string }) => {
 
 // 案件の画像（保存場所 → 表示用URL）を、一覧でまとめて作って、カードに配る
 const ImgCtx = createContext<Map<string, string>>(new Map())
-function CardImage({ path }: { path?: string | null }) {
+const ReloadCtx = createContext<() => void>(() => {})
+// カードの画像。画像がなくても、ここから入れられる（「画像を選ぶ」、または、カードの上にカーソルを置いて貼り付け Cmd+V／Ctrl+V、ファイルのドラッグ）
+function CardImage({ projectId, path }: { projectId: string; path?: string | null }) {
   const url = useContext(ImgCtx).get(path ?? '')
+  const reload = useContext(ReloadCtx)
+  const [busy, setBusy] = useState(false)
+  const [hover, setHover] = useState(false)
+  const [over, setOver] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const put = useCallback(async (f: File | undefined | null) => {
+    if (!f) return
+    setBusy(true)
+    const r = await uploadProjectImage(projectId, f)
+    if (r.error || !r.path) { setBusy(false); alert(r.error ?? '保存できませんでした'); return }
+    const { error } = await supabase.from('pjb_projects').update({ image_path: r.path }).eq('id', projectId)
+    setBusy(false)
+    if (error) { alert(`画像を保存できませんでした：${error.message}`); return }
+    await logActivity({ projectId, action: 'update', entityType: 'project', entityLabel: '案件の画像', before: path ?? '', after: r.path })
+    reload()
+  }, [projectId, path, reload])
+  // カードの上にカーソルがあるとき、コピーした画像を貼り付けられる（文字を入力している最中は、何もしない）
+  const putRef = useRef(put)
+  putRef.current = put
+  useEffect(() => {
+    if (!hover) return
+    const onPaste = (e: ClipboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+      const f = Array.from(e.clipboardData?.files ?? []).find(x => x.type.startsWith('image/'))
+      if (!f) return
+      e.preventDefault()
+      putRef.current(f)
+    }
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [hover])
+  const stop = (e: React.SyntheticEvent) => { e.stopPropagation() }
   return (
-    <div className="-mx-4 -mt-4 mb-3 pt-[3px]">
-      <div className="aspect-[16/10] overflow-hidden rounded-t-[7px] bg-slate-100 flex items-center justify-center">
+    <div className="-mx-4 -mt-4 mb-3 pt-[3px]"
+      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      onDragOver={e => { if (Array.from(e.dataTransfer.types).includes('Files')) { e.preventDefault(); setOver(true) } }}
+      onDragLeave={() => setOver(false)}
+      onDrop={e => { const f = Array.from(e.dataTransfer.files).find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); setOver(false); put(f) } }}>
+      <div className={`relative aspect-[16/10] overflow-hidden rounded-t-[7px] flex items-center justify-center ${over ? 'bg-blue-50 ring-2 ring-blue-400 ring-inset' : 'bg-slate-100'}`}>
         {path
           // eslint-disable-next-line @next/next/no-img-element
-          ? (url && <img src={url} alt="" loading="lazy" className="w-full h-full object-cover" />)
+          ? (url && <img src={url} alt="" loading="lazy" draggable={false} className="w-full h-full object-cover" />)
           : <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#CBD5E1" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M14 9h5a1 1 0 0 1 1 1v11M3 21h18M8 8h2M8 12h2M8 16h2M17 13h1M17 17h1" /></svg>}
+        <button type="button" disabled={busy}
+          onClick={e => { e.preventDefault(); e.stopPropagation(); inputRef.current?.click() }}
+          className={`absolute bottom-2 right-2 text-[12px] px-2.5 py-1 rounded-md bg-white/95 border border-slate-200 text-slate-700 shadow-sm hover:bg-white ${path && !busy ? 'opacity-0 group-hover:opacity-100 focus:opacity-100' : ''} transition-opacity`}>
+          {busy ? '保存中…' : path ? '画像を変える' : '画像を選ぶ'}
+        </button>
+        {!path && !busy && <span className="absolute bottom-2 left-3 text-[11.5px] text-slate-400">コピーして貼り付け（Cmd+V）もできます</span>}
+        <input ref={inputRef} type="file" accept="image/*" className="hidden" onClick={stop}
+          onChange={e => { put(e.target.files?.[0]); e.target.value = '' }} />
       </div>
     </div>
   )
@@ -63,7 +111,7 @@ function PlaceNames({ sub, address }: { sub?: string; address?: string }) {
   return (
     <div className="mt-1 leading-snug">
       {sub && <div className="text-[13px] text-slate-600 truncate">{sub}</div>}
-      {address && <div className="text-[12px] text-slate-400 truncate">{address}</div>}
+      {address && <div className="text-[12px] text-slate-500 break-words select-text cursor-text" onClick={e => e.stopPropagation()}>{address}</div>}
     </div>
   )
 }
@@ -189,6 +237,7 @@ export default function PjbHomePage() {
   return (
     <GapsCtx.Provider value={gaps}>
     <ImgCtx.Provider value={imageUrls}>
+    <ReloadCtx.Provider value={load}>
     <TopShell active="home">
     <div className="min-h-screen bg-slate-100 pb-24">
       {/* 上部：タイトル＋状況のタイル（明るい背景） */}
@@ -326,6 +375,7 @@ export default function PjbHomePage() {
       {showNew && <NewProjectModal onClose={() => setShowNew(false)} onCreated={(id) => router.push(`/pjb/${id}`)} />}
     </div>
     </TopShell>
+    </ReloadCtx.Provider>
     </ImgCtx.Provider>
     </GapsCtx.Provider>
   )
@@ -347,8 +397,8 @@ function ProjectCard({ data, onDelete }: { data: ProjectCardData; onDelete?: (t:
   const gapStatus = kpi ? budgetGapStatus(data.totalBudget, data.budgetGap) : 'unset'
 
   return (
-    <Link href={`/pjb/${project.id}`} style={{ '--pjb-accent': bizColor(data.business) } as React.CSSProperties} className={`pjb-card block rounded-xl border bg-white p-4 ${tone}`}>
-      <CardImage path={project.image_path} />
+    <Link href={`/pjb/${project.id}`} draggable={false} onClick={e => { if (window.getSelection()?.toString()) e.preventDefault() }} style={{ '--pjb-accent': bizColor(data.business) } as React.CSSProperties} className={`pjb-card group block rounded-xl border bg-white p-4 ${tone}`}>
+      <CardImage projectId={project.id} path={project.image_path} />
       <div className="flex items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
           <div className="text-[15px] font-semibold text-slate-900 truncate">{names.title}</div>
@@ -411,8 +461,8 @@ function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete
   const kpi = hasBudgetKpi(first.business)
 
   return (
-    <div style={{ '--pjb-accent': bizColor(first.business) } as React.CSSProperties} className={`pjb-card rounded-xl border bg-white p-4 ${over ? 'border-rose-300' : 'border-slate-200'}`}>
-      <CardImage path={members.find(c => c.project.image_path)?.project.image_path} />
+    <div style={{ '--pjb-accent': bizColor(first.business) } as React.CSSProperties} className={`pjb-card group rounded-xl border bg-white p-4 ${over ? 'border-rose-300' : 'border-slate-200'}`}>
+      <CardImage projectId={(members.find(c => c.project.image_path) ?? first).project.id} path={members.find(c => c.project.image_path)?.project.image_path} />
       <div className="flex items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
           <Link href={`/pjb/${first.project.id}/all`} className="block text-[15px] font-semibold text-slate-900 truncate hover:underline">{names.title}</Link>
