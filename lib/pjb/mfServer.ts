@@ -87,3 +87,33 @@ export function readCookie(req: Request, name: string): string | null {
   const m = (req.headers.get('cookie') || '').split(/;\s*/).find(c => c.startsWith(name + '='))
   return m ? decodeURIComponent(m.slice(name.length + 1)) : null
 }
+
+// ---- 保存したトークンを使う（期限が近いときは、更新用の鍵で取り直して保存する）----
+// アクセストークンの有効期限は1時間、更新用の鍵は540日（マネーフォワードの案内）
+export type TokenResult = { ok: true; token: string; refreshed: boolean } | { ok: false; reason: 'not_connected' | 'refresh_failed' | 'config'; status?: number }
+
+export async function getAccessToken(admin: SupabaseClient): Promise<TokenResult> {
+  if (missingEnv().length) return { ok: false, reason: 'config' }
+  const { data, error } = await admin.from('pjb_mf_connection').select('access_token_enc, refresh_token_enc, expires_at').eq('id', 1).maybeSingle()
+  if (error || !data) return { ok: false, reason: 'not_connected' }
+  const expiresAt = data.expires_at ? new Date(data.expires_at).getTime() : 0
+  if (expiresAt - Date.now() > 120_000) return { ok: true, token: decrypt(data.access_token_enc), refreshed: false }
+
+  if (!data.refresh_token_enc) return { ok: false, reason: 'refresh_failed' }
+  const r = await fetch(MF_TOKEN_URL, {
+    method: 'POST',
+    headers: { Authorization: basicAuth(), 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: decrypt(data.refresh_token_enc) }),
+  })
+  if (!r.ok) return { ok: false, reason: 'refresh_failed', status: r.status }
+  const t = await r.json() as { access_token?: string; refresh_token?: string; expires_in?: number }
+  if (!t.access_token) return { ok: false, reason: 'refresh_failed' }
+  await admin.from('pjb_mf_connection').update({
+    access_token_enc: encrypt(t.access_token),
+    // 新しい更新用の鍵が返ってきたら入れ替える（返らなければ、今のものを使い続ける）
+    ...(t.refresh_token ? { refresh_token_enc: encrypt(t.refresh_token) } : {}),
+    expires_at: new Date(Date.now() + (t.expires_in ?? 3600) * 1000).toISOString(),
+    updated_at: new Date().toISOString(),
+  }).eq('id', 1)
+  return { ok: true, token: t.access_token, refreshed: true }
+}

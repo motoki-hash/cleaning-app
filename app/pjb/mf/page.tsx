@@ -31,6 +31,7 @@ export default function MfPage() {
   const [st, setSt] = useState<Status | null>(null)
   const [msg, setMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [probe, setProbe] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     const r = await fetch('/api/pjb/mf/status', { headers: await authHeader(), cache: 'no-store' })
@@ -60,6 +61,15 @@ export default function MfPage() {
     setMsg({ tone: 'ok', text: '接続情報を削除しました' }); load()
   }
 
+  // 接続のテスト：請求書の項目の名前・件数・状態の種類だけを表示する（請求書の中身は出さない）
+  const runProbe = async () => {
+    setBusy(true); setProbe(null)
+    const r = await fetch('/api/pjb/mf/probe', { method: 'POST', headers: await authHeader() })
+    const j = await r.json().catch(() => ({ error: '応答を読めませんでした' }))
+    setBusy(false)
+    setProbe(JSON.stringify(j, null, 2))
+  }
+
   const ready = st && st.missing.length === 0 && st.tableReady
   return (
     <TopShell active="members">
@@ -87,8 +97,16 @@ export default function MfPage() {
 
             <div className="flex gap-2">
               <button disabled={!ready || busy} onClick={connect} className="px-3.5 py-1.5 rounded-md bg-blue-600 text-white text-[13px] font-medium disabled:opacity-40">{st.connected ? '連携をやり直す' : '連携を許可する（マネーフォワードへ移動）'}</button>
+              {st.connected && <button disabled={busy} onClick={runProbe} className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-[13px] text-slate-700 hover:bg-slate-50">接続のテスト（項目だけ確認）</button>}
               {st.connected && <button disabled={busy} onClick={disconnect} className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-[13px] text-slate-700 hover:bg-slate-50">接続情報を削除</button>}
             </div>
+          </div>
+        )}
+
+        {probe && (
+          <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+            <div className="text-[13px] font-semibold text-slate-800 mb-1">接続のテストの結果（項目の名前と件数だけ。請求書の中身は含みません）</div>
+            <pre className="text-[11.5px] leading-snug bg-slate-50 rounded-md p-3 overflow-auto max-h-[480px] whitespace-pre-wrap">{probe}</pre>
           </div>
         )}
 
