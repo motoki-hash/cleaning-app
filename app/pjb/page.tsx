@@ -39,22 +39,40 @@ function CardImage({ path }: { path?: string | null }) {
   const url = useContext(ImgCtx).get(path ?? '')
   return (
     <div className="-mx-4 -mt-4 mb-3 pt-[3px]">
-      <div className="h-36 overflow-hidden rounded-t-[7px] bg-slate-100 flex items-center justify-center">
+      <div className="aspect-[16/10] overflow-hidden rounded-t-[7px] bg-slate-100 flex items-center justify-center">
         {path
           // eslint-disable-next-line @next/next/no-img-element
           ? (url && <img src={url} alt="" loading="lazy" className="w-full h-full object-cover" />)
-          : <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#CBD5E1" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M14 9h5a1 1 0 0 1 1 1v11M3 21h18M8 8h2M8 12h2M8 16h2M17 13h1M17 17h1" /></svg>}
+          : <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#CBD5E1" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M14 9h5a1 1 0 0 1 1 1v11M3 21h18M8 8h2M8 12h2M8 16h2M17 13h1M17 17h1" /></svg>}
       </div>
     </div>
   )
 }
 // ホテル名・物件名（入っているものだけ）
-function PlaceNames({ hotel, property }: { hotel?: string | null; property?: string | null }) {
-  if (!hotel && !property) return null
+function PlaceNames({ hotel, property, address }: { hotel?: string | null; property?: string | null; address?: string | null }) {
+  if (!hotel && !property && !address) return null
   return (
     <div className="mt-1.5 leading-snug">
-      {hotel && <div className="text-[13px] font-medium text-slate-800 truncate">{hotel}</div>}
-      {property && <div className="text-[12.5px] text-slate-500 truncate">{property}</div>}
+      {hotel && <div className="text-[13.5px] font-medium text-slate-800 truncate">{hotel}</div>}
+      {property && <div className="text-[12.5px] text-slate-600 truncate">{property}</div>}
+      {address && <div className="text-[12px] text-slate-400 truncate">{address}</div>}
+    </div>
+  )
+}
+
+// 予算に対しての進捗（消化率）。細かい金額は、案件のページで見る
+function Progress({ budget, spent, over }: { budget: number; spent: number; over: boolean }) {
+  if (!(budget > 0)) return <div className="text-[12.5px] text-amber-700">予算の進捗：PJ総予算が未入力です</div>
+  const rate = spent / budget
+  return (
+    <div>
+      <div className="flex items-baseline justify-between text-[12.5px] mb-1">
+        <span className="text-slate-500">予算の進捗</span>
+        <span className={`font-semibold tabular-nums ${over ? 'text-rose-600' : 'text-slate-800'}`}>{Math.round(rate * 100)}%</span>
+      </div>
+      <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+        <div className={`h-full ${over ? 'bg-rose-500' : 'bg-emerald-500'}`} style={{ width: `${Math.min(100, Math.max(0, rate * 100))}%` }} />
+      </div>
     </div>
   )
 }
@@ -325,7 +343,7 @@ function ProjectCard({ data, onDelete }: { data: ProjectCardData; onDelete?: (t:
       <div className="flex items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
           <div className="text-[15px] font-semibold text-slate-900 truncate">{project.name}</div>
-          <PlaceNames hotel={project.hotel_name} property={project.property_name} />
+          <PlaceNames hotel={project.hotel_name} property={project.property_name} address={project.address} />
           <span className={`inline-block mt-1 text-[12px] px-2 py-0.5 rounded-full border font-medium ${STATUS_PILL[project.status]}`}>
             {project.status}
           </span>
@@ -346,38 +364,8 @@ function ProjectCard({ data, onDelete }: { data: ProjectCardData; onDelete?: (t:
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 text-[13.5px] mb-2">
-        <div>
-          <div className="text-slate-400 text-[12px]">PJ総予算</div>
-          <div className="font-medium tabular-nums">{data.totalBudget > 0 ? formatYen(data.totalBudget) : <span className="text-slate-300">未入力</span>}</div>
-        </div>
-        <div>
-          <div className="text-slate-400 text-[12px]">実行費用</div>
-          <div className="font-medium tabular-nums">{formatYen(data.executionBudget)}</div>
-        </div>
-        {kpi && (
-          <div>
-            <div className="text-slate-400 text-[12px]">予実の差</div>
-            <div className={`font-medium tabular-nums ${gapStatus === 'ok' ? 'text-emerald-600' : gapStatus === 'over' ? 'text-rose-600' : gapStatus === 'under' ? 'text-amber-700' : 'text-slate-300'}`}>
-              {gapStatus === 'unset' ? '—' : formatSignedYen(data.budgetGap)}
-              {gapStatus !== 'unset' && <span className="ml-1 text-[12px] font-normal text-slate-500">({formatPercent(data.budgetGap / data.totalBudget, 2)})</span>}
-            </div>
-          </div>
-        )}
-        <div>
-          <div className="text-slate-400 text-[12px]">BNS粗利益</div>
-          <div className="font-medium tabular-nums">{formatYen(data.grossProfit)}　{formatPercent(data.grossMargin)}</div>
-        </div>
-      </div>
-
       <Assignees pm={data.pmNames} qa={data.qaNames} design={data.designNames} />
-      <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
-        <div
-          className={`h-full ${over ? 'bg-rose-500' : 'bg-emerald-500'}`}
-          style={{ width: `${Math.min(100, Math.max(0, data.consumptionRate * 100))}%` }}
-        />
-      </div>
-      <div className="text-[12px] text-slate-400 mt-1">着地見込 {formatYen(data.landingForecast)}　残予算 {data.totalBudget > 0 ? formatSignedYen(data.remaining) : '—'}　消化率 {data.totalBudget > 0 ? formatPercent(data.consumptionRate) : '—'}</div>
+      <Progress budget={data.totalBudget} spent={data.executionBudget} over={over} />
     </Link>
   )
 }
@@ -418,7 +406,7 @@ function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete
       <div className="flex items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
           <Link href={`/pjb/${first.project.id}/all`} className="block text-[15px] font-semibold text-slate-900 truncate hover:underline">{first.project.name}</Link>
-          <PlaceNames hotel={members.find(c => c.project.hotel_name)?.project.hotel_name} property={members.find(c => c.project.property_name)?.project.property_name} />
+          <PlaceNames hotel={members.find(c => c.project.hotel_name)?.project.hotel_name} property={members.find(c => c.project.property_name)?.project.property_name} address={members.find(c => c.project.address)?.project.address} />
           <span className="inline-block mt-1 text-[12px] px-2 py-0.5 rounded-full border border-slate-200 bg-white text-slate-600">{first.business}</span>
           <span className="inline-block mt-1 ml-1.5 text-[12px] px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600">{members.length}期</span>
           <Link href={`/pjb/${first.project.id}/all`} className="inline-block mt-1 ml-1.5 text-[12px] text-blue-700 hover:underline">全期のダッシュボード ›</Link>
@@ -429,27 +417,9 @@ function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 text-[13.5px] mb-3">
-        <div>
-          <div className="text-slate-400 text-[12px]">PJ総予算（全期）</div>
-          <div className="font-medium tabular-nums">{sum(c => c.totalBudget) > 0 ? formatYen(sum(c => c.totalBudget)) : <span className="text-slate-300">未入力</span>}</div>
-        </div>
-        <div>
-          <div className="text-slate-400 text-[12px]">実行費用（全期）</div>
-          <div className="font-medium tabular-nums">{formatYen(sum(c => c.executionBudget))}</div>
-        </div>
-        <div>
-          <div className="text-slate-400 text-[12px]">BNS粗利益（全期）</div>
-          <div className="font-medium tabular-nums">{formatYen(sum(c => c.grossProfit))}</div>
-        </div>
-        <div>
-          <div className="text-slate-400 text-[12px]">残予算（全期）</div>
-          <div className={`font-medium tabular-nums ${remaining < 0 ? 'text-rose-600' : ''}`}>{formatSignedYen(remaining)}</div>
-        </div>
-      </div>
-
       {/* 期のある案件は、どの期かに関わらず、全期の担当者をまとめて出す */}
       <Assignees pm={uniqueNames(members.flatMap(c => c.pmNames))} qa={uniqueNames(members.flatMap(c => c.qaNames))} design={uniqueNames(members.flatMap(c => c.designNames))} />
+      <div className="mb-3"><Progress budget={sum(c => c.totalBudget)} spent={sum(c => c.executionBudget)} over={over} /></div>
 
       <div className="rounded-lg border border-slate-100 divide-y divide-slate-100">
         {members.map(c => {
@@ -463,7 +433,7 @@ function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete
                 {c.project.sales_month ? `売上 ${c.project.sales_month.slice(0, 7).replace('-', '年')}月` : '売上月 未設定'}
               </span>
               {fy === nowFy && <span className="text-[11.5px] text-emerald-700 font-medium">今期売上</span>}
-              <span className="ml-auto tabular-nums text-slate-700">{formatYen(c.executionBudget)}</span>
+              <span className="ml-auto" />
               {st === 'ok' && <Badge tone="good">予実1%以内</Badge>}
               {(st === 'over' || st === 'under') && <Badge tone={st === 'over' ? 'danger' : 'warning'}>予実1%超</Badge>}
               <GapChip id={c.project.id} />
