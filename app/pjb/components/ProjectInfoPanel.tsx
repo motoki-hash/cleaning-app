@@ -10,13 +10,13 @@ import { ProjectAssignees } from './AssigneeEditor'
 import type { Project } from '@/lib/pjb/types'
 
 // 案件の基本情報：事業・売上計上月・担当者（進行管理／品質管理／設計会社／施工会社／クライアント）。すべて任意で、いつでも編集できる
-function Field({ label, hint, hintTone, value, onSave, list, type = 'text' }: { label: string; hint?: string; hintTone?: 'accent' | 'warn'; value: string; onSave: (v: string) => void; list?: string; type?: string }) {
+function Field({ label, hint, hintTone, value, onSave, list, type = 'text', need }: { label: string; hint?: string; hintTone?: 'accent' | 'warn'; value: string; onSave: (v: string) => void; list?: string; type?: string; need?: boolean }) {
   const [v, setV] = useState(value)
   useEffect(() => { setV(value) }, [value])
   return (
     <label className="grid gap-1 content-start">
       <span className="flex items-baseline justify-between gap-2 text-[12px] text-slate-500">
-        <span>{label}</span>
+        <span>{label}{need && !value && <span className="ml-1.5 px-1.5 py-px rounded bg-amber-100 text-amber-800 text-[11px] font-medium">要入力</span>}</span>
         {hint && <span className={hintTone === 'accent' ? 'text-emerald-700 font-medium' : hintTone === 'warn' ? 'text-amber-700 font-medium' : 'text-slate-400'}>{hint}</span>}
       </span>
       <input
@@ -24,7 +24,7 @@ function Field({ label, hint, hintTone, value, onSave, list, type = 'text' }: { 
         onChange={e => setV(e.target.value)}
         onBlur={() => { if (v !== value) onSave(v) }}
         onKeyDown={e => { if (isCommitEnter(e)) (e.target as HTMLInputElement).blur() }}
-        className="border border-slate-200 rounded-lg px-3 py-2 text-[14px] bg-white"
+        className={`border rounded-lg px-3 py-2 text-[14px] ${need && !value ? 'border-amber-400 bg-amber-50' : 'border-slate-200 bg-white'}`}
       />
     </label>
   )
@@ -71,7 +71,7 @@ export default function ProjectInfoPanel({ project, onChanged }: { project: Proj
       <datalist id="pjb-companies">{companies.map(p => <option key={p} value={p} />)}</datalist>
       <div className="flex items-baseline justify-between gap-2 mb-3 flex-wrap">
         <span className="text-[14px] font-semibold text-slate-900">案件情報</span>
-        <span className="text-[12px] text-slate-400">担当者・売上計上月は任意です。あとからいつでも入力・変更できます</span>
+        <span className="text-[12px] text-slate-400"><span className="inline-block w-3 h-3 rounded-sm bg-amber-100 border border-amber-400 align-[-2px] mr-1" />黄色は、入力が必要な欄です。あとからいつでも入力・変更できます</span>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className="grid gap-1 content-start">
@@ -86,7 +86,7 @@ export default function ProjectInfoPanel({ project, onChanged }: { project: Proj
           </select>
         </label>
         <Field
-          label="売上計上月（その月に売上が立つ）" type="month" value={dateToMonthInput(project.sales_month)}
+          label="売上計上月（その月に売上が立つ）" type="month" need value={dateToMonthInput(project.sales_month)}
           hint={handoverGap ? `引渡日（${project.handover_date}）の月と違います。計上は引渡月です` : fy !== null ? `${fy}年度${fy === nowFy ? '（今期売上）' : ''}` : undefined} hintTone={handoverGap ? 'warn' : fy === nowFy ? 'accent' : undefined}
           onSave={v => {
             if (project.recognition_status === '確定' && !confirm('この案件は、売上の計上を確定済みです。計上月を変えると、経理会社に共有した内容とずれます。変えますか？')) return

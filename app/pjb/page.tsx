@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
@@ -12,6 +12,9 @@ import { useProjectCards, type ProjectCardData } from '@/lib/pjb/useProjectCards
 import { formatYen, formatSignedYen, formatPercent } from '@/lib/pjb/format'
 import { budgetGapStatus, hasBudgetKpi } from '@/lib/pjb/calc'
 import { periodLabelOf } from '@/lib/pjb/periods'
+import { useMeetingData } from '@/lib/pjb/meeting'
+import { useInvoiceCounts } from '@/lib/pjb/useInvoiceCounts'
+import { completenessRowsOf, type Missing } from '@/lib/pjb/completeness'
 import { MoneyInput } from './components/ui'
 import TopShell from './components/TopShell'
 import BcsMark from './components/BcsMark'
@@ -20,6 +23,14 @@ import { makeIsOver } from '@/lib/pjb/dashboard'
 import type { Project } from '@/lib/pjb/types'
 
 
+
+// 案件ごとの「入力が足りない項目」（入力状況と同じ判定）。カードに「未入力 n」を出すために、配って使う
+const GapsCtx = createContext<Map<string, Missing[]>>(new Map())
+const GapChip = ({ id }: { id: string }) => {
+  const g = useContext(GapsCtx).get(id)
+  if (!g || g.length === 0) return null
+  return <span title={`入力が足りない項目：${g.map(x => x.label).join('、')}`} className="text-[11.5px] px-1.5 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800 font-medium whitespace-nowrap">未入力 {g.length}</span>
+}
 
 type SortKey = 'newest' | 'business' | 'name' | 'budget' | 'sell' | 'profit' | 'margin'
 const SORT_LABELS: Record<SortKey, string> = {
@@ -32,6 +43,9 @@ export default function PjbHomePage() {
   const router = useRouter()
   const [checked, setChecked] = useState(authState.checked)
   const { cards, loading, reload: load } = useProjectCards(checked)
+  const meeting = useMeetingData()
+  const invoiceCount = useInvoiceCounts()
+  const gaps = useMemo(() => new Map(completenessRowsOf({ projects: meeting.projects, cards, risks: meeting.risks, autoBy: meeting.autoBy, schedBy: meeting.schedBy, updates: meeting.updates, invoiceCount }).map(r => [r.p.id, r.c.missing] as const)), [meeting.projects, cards, meeting.risks, meeting.autoBy, meeting.schedBy, meeting.updates, invoiceCount])
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('全て')
   const [showNew, setShowNew] = useState(false)
@@ -119,6 +133,7 @@ export default function PjbHomePage() {
   if (!checked) return null
 
   return (
+    <GapsCtx.Provider value={gaps}>
     <TopShell active="home">
     <div className="min-h-screen bg-slate-100 pb-24">
       {/* 上部：タイトル＋状況のタイル（明るい背景） */}
@@ -256,6 +271,7 @@ export default function PjbHomePage() {
       {showNew && <NewProjectModal onClose={() => setShowNew(false)} onCreated={(id) => router.push(`/pjb/${id}`)} />}
     </div>
     </TopShell>
+    </GapsCtx.Provider>
   )
 }
 
@@ -293,6 +309,7 @@ function ProjectCard({ data, onDelete }: { data: ProjectCardData; onDelete?: (t:
           {gapStatus === 'ok' && <Badge tone="good">予実1%以内</Badge>}
           {(gapStatus === 'over' || gapStatus === 'under') && <Badge tone={gapStatus === 'over' ? 'danger' : 'warning'}>予実1%超</Badge>}
           {over && <Badge tone="danger">超過</Badge>}
+          <GapChip id={project.id} />
                     {data.alertCount > 0 && <Badge tone="info">要対応 {data.alertCount}件</Badge>}
         </div>
       </div>
@@ -415,6 +432,7 @@ function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete
               <span className="ml-auto tabular-nums text-slate-700">{formatYen(c.executionBudget)}</span>
               {st === 'ok' && <Badge tone="good">予実1%以内</Badge>}
               {(st === 'over' || st === 'under') && <Badge tone={st === 'over' ? 'danger' : 'warning'}>予実1%超</Badge>}
+              <GapChip id={c.project.id} />
               {onDelete && <DeleteChip onClick={() => onDelete({ id: c.project.id, name: `${c.project.name} ${periodLabelOf(c.project) || ''}`.trim() })} />}
             </Link>
           )

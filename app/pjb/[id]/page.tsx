@@ -13,6 +13,7 @@ import { periodName, periodLabelOf } from '@/lib/pjb/periods'
 import { useProjectData } from '@/lib/pjb/useProjectData'
 import { summarizeCategory, summarizeProject, buildAlerts, categorySales, hasBudgetKpi } from '@/lib/pjb/calc'
 import type { Project } from '@/lib/pjb/types'
+import { billingDue } from '@/lib/pjb/completeness'
 import { paySummary, type SalesInvoice } from '@/lib/pjb/recognition'
 import { formatYen, formatSignedYen, formatPercent } from '@/lib/pjb/format'
 
@@ -146,7 +147,7 @@ function RecognitionStrip({ project, id, sales }: { project: Project; id: string
     <a href={`/pjb/${id}/recognition`} className={`mb-5 flex flex-wrap items-center gap-x-5 gap-y-1 rounded-xl border px-4 py-2.5 text-[13px] ${drift ? 'border-rose-300 bg-rose-50' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
       <span className="font-semibold text-slate-900">売上の計上</span>
       <span className="text-slate-600">計上月 <b className="text-slate-900">{m}</b></span>
-      <span className="text-slate-600">引渡日 <b className="text-slate-900">{project.handover_date ?? '未入力'}</b></span>
+      <span className="text-slate-600">引渡日 {project.handover_date ? <b className="text-slate-900">{project.handover_date}</b> : <b className={billingDue(project.sales_month) ? 'px-1.5 py-px rounded bg-amber-100 text-amber-800 border border-amber-300' : 'text-slate-900'}>{billingDue(project.sales_month) ? '要入力' : '未入力'}</b>}</span>
       <span className={confirmed ? 'text-emerald-700 font-medium' : 'text-slate-600'}>状態：{confirmed ? '確定 ✓' : '予定'}</span>
       {pay && <span className="text-slate-600">請求 <b className="text-slate-900">{formatYen(pay.invoiced)}</b>　入金 <b className="text-emerald-700">{formatYen(pay.received)}</b>　未入金 <b className={pay.unpaid > 0 ? 'text-amber-700' : 'text-slate-900'}>{formatYen(pay.unpaid)}</b>（税込）</span>}
       {pay && pay.overdueCount > 0 && <span className="text-rose-700 font-medium">期日超過 {pay.overdueCount}件</span>}

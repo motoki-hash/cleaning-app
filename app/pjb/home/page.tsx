@@ -10,6 +10,7 @@ import { useAllOrders } from '@/lib/pjb/useAllOrders'
 import { alertsForAll } from '@/lib/pjb/controlAlerts'
 import { primaryAlerts, unknownAlerts, type AlertKey } from '@/lib/pjb/alerts'
 import { completenessRowsOf } from '@/lib/pjb/completeness'
+import { useInvoiceCounts } from '@/lib/pjb/useInvoiceCounts'
 import { normalizeBusiness } from '@/lib/pjb/constants'
 import { nameOf, todayYmd } from '../meeting/shared'
 
@@ -29,7 +30,8 @@ export default function HomePage() {
   const today = todayYmd()
 
   const alertMap = useMemo(() => alertsForAll({ projects, updates, risks, decisions, autoBy, cards, ov, ordersBy }), [projects, updates, risks, decisions, autoBy, cards, ov, ordersBy])
-  const compRows = useMemo(() => completenessRowsOf({ projects, cards, risks, autoBy, schedBy, updates }), [projects, cards, risks, autoBy, schedBy, updates])
+  const invoiceCount = useInvoiceCounts()
+  const compRows = useMemo(() => completenessRowsOf({ projects, cards, risks, autoBy, schedBy, updates, invoiceCount }), [projects, cards, risks, autoBy, schedBy, updates, invoiceCount])
 
   const scoped = useMemo(() => projects.filter(p => p.status === '進行中' && p.meeting_mode !== 'off' && (business === 'all' || normalizeBusiness(p.business) === business)), [projects, business])
   const ids = useMemo(() => new Set(scoped.map(p => p.id)), [scoped])

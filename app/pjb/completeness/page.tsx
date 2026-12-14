@@ -5,6 +5,8 @@ import Link from 'next/link'
 import TopShell from '../components/TopShell'
 import { useMeetingData, phaseIndex } from '@/lib/pjb/meeting'
 import { useProjectCards } from '@/lib/pjb/useProjectCards'
+import { useInvoiceCounts } from '@/lib/pjb/useInvoiceCounts'
+import { currentMemberName } from '@/lib/pjb/member'
 import { completenessRowsOf, ITEM_LABEL, type ItemKey, type CompletenessRow } from '@/lib/pjb/completeness'
 import { normalizeBusiness } from '@/lib/pjb/constants'
 import { nameOf } from '../meeting/shared'
@@ -22,9 +24,12 @@ export default function CompletenessPage() {
   const [onlyMissing, setOnlyMissing] = useState(true)
   const [item, setItem] = useState<ItemKey | ''>('')
 
-  const rows: Row[] = useMemo(() => completenessRowsOf({ projects, cards, risks, autoBy, schedBy, updates }), [projects, cards, risks, autoBy, schedBy, updates])
+  const invoiceCount = useInvoiceCounts()
+  const me = typeof window !== 'undefined' ? currentMemberName() : null
+  const [mineOnly, setMineOnly] = useState(false)
+  const rows: Row[] = useMemo(() => completenessRowsOf({ projects, cards, risks, autoBy, schedBy, updates, invoiceCount }), [projects, cards, risks, autoBy, schedBy, updates, invoiceCount])
 
-  const scoped = rows.filter(r => business === 'all' || normalizeBusiness(r.p.business) === business)
+  const scoped = rows.filter(r => (business === 'all' || normalizeBusiness(r.p.business) === business) && (!mineOnly || (!!me && r.pms.includes(me))))
   const businesses = Array.from(new Set(rows.map(r => normalizeBusiness(r.p.business))))
   const itemCounts = useMemo(() => {
     const m = new Map<ItemKey, number>()
@@ -81,6 +86,7 @@ export default function CompletenessPage() {
             <option value="all">事業：すべて</option>
             {businesses.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
+          {me && <label className="flex items-center gap-1.5 text-[13px] text-slate-700"><input type="checkbox" checked={mineOnly} onChange={e => setMineOnly(e.target.checked)} />自分（{me}）の担当だけ</label>}
           <label className="flex items-center gap-1.5 text-[13px] text-slate-700"><input type="checkbox" checked={onlyMissing} onChange={e => setOnlyMissing(e.target.checked)} />不足のある案件だけ</label>
           <span className="ml-auto text-[13px] text-slate-500">進行中 {scoped.length}件　不足のある案件 {withMissing}件　平均の充足率 {avg === null ? '判定不可' : `${Math.round(avg * 100)}%`}</span>
         </div>
@@ -135,7 +141,7 @@ export default function CompletenessPage() {
           </div>
         )}
         <p className="text-[12px] text-slate-400 mt-4 leading-relaxed">
-          必要な項目はフェーズで変わります。企画・設計：進行管理の担当・OPEN見込み・PJ総予算。見積・契約から：概算スケジュール・売上計上月（版が複数なら確定版の印）。工事から：品質管理・デザインの担当。リスクに未評価があれば、重要度。
+          必要な項目はフェーズで変わります。企画・設計：進行管理の担当・OPEN見込み・PJ総予算。見積・契約から：概算スケジュール・売上計上月（版が複数なら確定版の印）。工事から：品質管理・デザインの担当。売上計上月の前の月から：売上項目（BNS売上）・売上請求（請求書）・引渡日。リスクに未評価があれば、重要度。
           フェーズが判定できない案件は、見積・契約の段階として数えます。
         </p>
       </div>

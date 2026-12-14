@@ -13,9 +13,11 @@ export type CompletenessInput = {
   phase: string | null                        // 全体会議と同じ判定（確定版から自動／なければ最新の更新）
   roughCount: number; hasFinal: boolean
   openRisks: Risk[]
+  bnsSales?: number | null                    // BNS売上（売上項目の合計）。分からないときは null
+  invoiceCount?: number | null                // 売上請求の登録数。分からないとき（読み込み前・表が無い）は null
 }
 
-export type ItemKey = 'pm' | 'open' | 'budget' | 'rough' | 'final' | 'sales' | 'qa' | 'design' | 'severity'
+export type ItemKey = 'pm' | 'open' | 'budget' | 'rough' | 'final' | 'sales' | 'qa' | 'design' | 'severity' | 'salesItems' | 'invoice' | 'handover'
 export type Missing = { key: ItemKey; label: string; href: string; hint: string }
 
 type Def = {
@@ -24,6 +26,15 @@ type Def = {
   applies?: (i: CompletenessInput) => boolean
   ok: (i: CompletenessInput) => boolean
   href: (id: string) => string
+}
+
+// 請求・計上まわりは、売上計上月の「前の月」に入ってから必要になる（計上月が未入力なら、まだ数えない）
+export const billingDue = (salesMonth: string | null | undefined, today = new Date()): boolean => {
+  if (!salesMonth) return false
+  const y = Number(salesMonth.slice(0, 4)), m = Number(salesMonth.slice(5, 7))
+  if (!y || !m) return false
+  const start = new Date(y, m - 2, 1)     // 計上月の前の月の1日
+  return today >= start
 }
 
 const DEFS: Def[] = [
@@ -35,6 +46,9 @@ const DEFS: Def[] = [
   { key: 'sales', label: '売上計上月', hint: '案件ページの基本情報', minPhase: 1, ok: i => !!i.project.sales_month, href: id => `/pjb/${id}` },
   { key: 'qa', label: '品質管理の担当', hint: '案件ページの担当者', minPhase: 2, ok: i => i.qaNames.length > 0, href: id => `/pjb/${id}` },
   { key: 'design', label: 'デザインの担当', hint: '案件ページの担当者', minPhase: 2, ok: i => i.designNames.length > 0, href: id => `/pjb/${id}` },
+  { key: 'salesItems', label: '売上項目（BNS売上）', hint: '予実・増減で、売上項目に金額を入れる', minPhase: 0, applies: i => billingDue(i.project.sales_month) && i.bnsSales != null, ok: i => (i.bnsSales ?? 1) > 0, href: id => `/pjb/${id}/budget` },
+  { key: 'invoice', label: '売上請求（請求書）', hint: '計上・売上請求に登録する。マネーフォワードの請求書は、請求書の取り込み箱で案件に割り当てる', minPhase: 0, applies: i => billingDue(i.project.sales_month) && i.invoiceCount != null, ok: i => (i.invoiceCount ?? 1) > 0, href: id => `/pjb/${id}/recognition` },
+  { key: 'handover', label: '引渡日', hint: '計上・売上請求の「完了・引渡日」', minPhase: 0, applies: i => billingDue(i.project.sales_month), ok: i => !!i.project.handover_date, href: id => `/pjb/${id}/recognition` },
   { key: 'severity', label: 'リスクの重要度', hint: '重要度が未評価のリスクがあります', minPhase: 0, applies: i => i.openRisks.length > 0, ok: i => i.openRisks.every(r => !!r.severity), href: id => `/pjb/${id}/risks` },
 ]
 export const ITEM_LABEL: Record<ItemKey, string> = Object.fromEntries(DEFS.map(d => [d.key, d.label])) as Record<ItemKey, string>
@@ -67,6 +81,7 @@ export type CompletenessRow = { p: Project; pms: string[]; c: Completeness; phas
 export function completenessRowsOf(i: {
   projects: Project[]; cards: ProjectCardData[]; risks: Risk[]; autoBy: Map<string, AutoPhase>
   schedBy: Map<string, { count: number; hasFinal: boolean }>; updates: StatusUpdate[]
+  invoiceCount?: Map<string, number> | null   // 案件ごとの売上請求の数（読み込み前は null）
 }): CompletenessRow[] {
   const cardBy = new Map(i.cards.map(c => [c.project.id, c]))
   const lastPhase = new Map<string, string>()
@@ -86,6 +101,7 @@ export function completenessRowsOf(i: {
         totalBudget: card?.totalBudget ?? p.total_budget ?? 0,
         openKnown: !!openDateOf(p, auto?.openWeek),
         phase, roughCount: sch?.count ?? 0, hasFinal: sch?.hasFinal ?? false, openRisks: openBy.get(p.id) ?? [],
+        bnsSales: card ? card.bnsSell : null, invoiceCount: i.invoiceCount ? (i.invoiceCount.get(p.id) ?? 0) : null,
       })
       return { p, pms, c, phase }
     })

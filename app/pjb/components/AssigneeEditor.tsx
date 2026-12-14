@@ -87,14 +87,14 @@ export function AssigneeEditor({
               ))}
               <select
                 value="" onChange={e => { if (e.target.value) add(role, e.target.value) }}
-                className="border border-dashed border-slate-300 rounded-full px-2.5 py-1 text-[13px] bg-white text-slate-500"
+                className={`border border-dashed rounded-full px-2.5 py-1 text-[13px] text-slate-500 ${list.length === 0 ? 'border-amber-400 bg-amber-50' : 'border-slate-300 bg-white'}`}
                 aria-label={`${role}の担当者を追加`}
               >
                 <option value="">＋ 追加</option>
                 {candidates.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                 <option value="__new__">新しい人を登録…</option>
               </select>
-              {list.length === 0 && <span className="text-[12px] text-slate-400">未設定</span>}
+              {list.length === 0 && <span className="px-1.5 py-px rounded bg-amber-100 text-amber-800 text-[11px] font-medium">要入力</span>}
               {list.length > 1 && <span className="text-[11.5px] text-slate-400">％は空欄で均等割り</span>}
             </div>
           </div>

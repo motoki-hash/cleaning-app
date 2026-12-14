@@ -10,6 +10,7 @@ import { logActivity } from '@/lib/pjb/activity'
 import { currentMemberName } from '@/lib/pjb/member'
 import { formatYen, formatSignedYen } from '@/lib/pjb/format'
 import { invoiceCodeOf } from '@/lib/pjb/mfCode'
+import { billingDue } from '@/lib/pjb/completeness'
 import ReconStrip from '../../components/ReconStrip'
 import { recognitionSummary, monthOfDate, inclOf, paySummary, payState, PAY_LABEL, type PayState, type SalesInvoice } from '@/lib/pjb/recognition'
 
@@ -119,7 +120,8 @@ export default function RecognitionPage() {
           </div>
           <label className="grid gap-1">
             <span className="text-[12px] text-slate-500">完了・引渡日</span>
-            <input type="date" disabled={!colsReady} value={project.handover_date ?? ''} onChange={e => setHandover(e.target.value)} className={inp} />
+            <input type="date" disabled={!colsReady} value={project.handover_date ?? ''} onChange={e => setHandover(e.target.value)} className={`${inp} ${!project.handover_date && billingDue(project.sales_month) ? '!border-amber-400 !bg-amber-50' : ''}`} />
+            {!project.handover_date && billingDue(project.sales_month) && <span className="ml-1.5 px-1.5 py-px rounded bg-amber-100 text-amber-800 text-[11px] font-medium">要入力</span>}
           </label>
           <div>
             <div className="text-[12px] text-slate-500">状態</div>
