@@ -3,6 +3,7 @@ import { MF_TOKEN_URL, adminClient, basicAuth, encrypt, mfEnv, missingEnv, readC
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store'
 
 // マネーフォワードで「許可」したあとに戻ってくる場所。認可コードをトークンに替えて、暗号化して保存する
 export async function GET(req: Request) {

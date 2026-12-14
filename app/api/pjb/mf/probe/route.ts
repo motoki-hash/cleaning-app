@@ -3,6 +3,7 @@ import { MF_API_BASE, adminClient, getAccessToken, requireUser } from '@/lib/pjb
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store'
 
 // 接続のテスト：請求書の一覧を1回だけ読んで、「どんな項目があるか」だけを返す。
 // 請求書の中身（取引先名・金額・番号など）は、返さない・保存しない。返すのは、項目の名前と型、件数、状態の種類（支払状況など）だけ。

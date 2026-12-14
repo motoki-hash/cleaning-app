@@ -3,10 +3,12 @@ import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
 import { summarizeCategory, summarizeProject, categorySales } from '@/lib/pjb/calc'
 import { normalizeBusiness } from '@/lib/pjb/constants'
+import { noStoreFetch } from '@/lib/pjb/mfServer'
 import type { Project, BudgetCategory, Order, AdditionalWork, VeItem, SalesItem } from '@/lib/pjb/types'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store'
 
 // 案件の数字（売上・原価と、その内訳）を、案件進捗シートへ渡すための窓口。
 //  - シート側の Google Apps Script から、定期的に読まれる（読むだけ。アプリの値は変えない）
@@ -61,7 +63,7 @@ export async function GET(req: Request) {
   if (!/^\d{4}-\d{2}$|^0000-00$/.test(from) || !/^\d{4}-\d{2}$|^9999-99$/.test(to)) return reply(400, { error: 'from / to は YYYY-MM の形で指定してください' })
 
   try {
-    const admin = createClient(url, service, { auth: { persistSession: false } })
+    const admin = createClient(url, service, { auth: { persistSession: false }, global: { fetch: noStoreFetch } })
     const [projects, cats, orders, works, ves, sales] = await Promise.all([
       fetchAllRows<Project>(admin, 'pjb_projects'),
       fetchAllRows<BudgetCategory>(admin, 'pjb_budget_categories'),

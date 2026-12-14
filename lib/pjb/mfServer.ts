@@ -1,6 +1,9 @@
 import crypto from 'crypto'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
+// Next.js は、サーバーの読み取り（fetch）の結果を、ためて使い回すことがある。接続の状態やトークンは、常に最新を読む
+export const noStoreFetch: typeof fetch = (input, init) => fetch(input, { ...init, cache: 'no-store' })
+
 // マネーフォワード クラウド請求書との連携（サーバー側だけで使う）。
 // ・Client Secret・トークンは、ブラウザに出さない。トークンは暗号化して保存する（API利用規約 第5条：APIキーの管理）
 // ・使う権限（スコープ）は、請求書を「読む」ものだけ
@@ -31,7 +34,7 @@ export const missingEnv = (): string[] => {
 
 export function adminClient(): SupabaseClient | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, service = process.env.SUPABASE_SERVICE_ROLE_KEY
-  return url && service ? createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } }) : null
+  return url && service ? createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: noStoreFetch } }) : null
 }
 
 // ログイン中の人だけ（ブラウザから送られたログインの証明を確かめる）。メールアドレスを返す
@@ -39,7 +42,7 @@ export async function requireUser(req: Request): Promise<{ email: string } | nul
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL, anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
   if (!url || !anon || !token) return null
-  const c = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } })
+  const c = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: noStoreFetch } })
   const { data } = await c.auth.getUser(token)
   return data?.user ? { email: data.user.email || '' } : null
 }

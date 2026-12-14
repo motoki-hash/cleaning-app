@@ -3,6 +3,7 @@ import { adminClient, missingEnv, requireUser } from '@/lib/pjb/mfServer'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store'
 
 // 連携の状況（トークンそのものは返さない）
 export async function GET(req: Request) {

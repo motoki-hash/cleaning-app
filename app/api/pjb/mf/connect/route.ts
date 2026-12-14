@@ -3,6 +3,7 @@ import { MF_AUTHORIZE_URL, MF_SCOPE, mfEnv, missingEnv, requireUser, signState, 
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store'
 
 // マネーフォワードの「連携の許可」画面へ進むためのURLを作る（ログイン中の人だけ）
 export async function POST(req: Request) {

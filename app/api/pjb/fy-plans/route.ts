@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
+import { noStoreFetch } from '@/lib/pjb/mfServer'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store'
 
 // 年度の事業計画（スプレッドシートの「予定値」タブ）を、アプリの pjb_fy_plans に取り込む。
 //  - スプレッドシート側の Google Apps Script から、定期的に呼ばれる
@@ -50,7 +52,7 @@ export async function POST(req: Request) {
     rows.push({ fiscal_year: fiscalYear, business, month, sales, cost, updated_at: now })
   }
 
-  const admin = createClient(url, service, { auth: { persistSession: false } })
+  const admin = createClient(url, service, { auth: { persistSession: false }, global: { fetch: noStoreFetch } })
   const { error } = await admin.from('pjb_fy_plans').upsert(rows, { onConflict: 'fiscal_year,business,month' })
   if (error) return reply(500, { error: `保存に失敗しました：${error.message}` })
   return reply(200, { ok: true, fiscal_year: fiscalYear, saved: rows.length })

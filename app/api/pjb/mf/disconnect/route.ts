@@ -3,6 +3,7 @@ import { adminClient, requireUser } from '@/lib/pjb/mfServer'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+export const fetchCache = 'force-no-store'
 
 // アプリ側に保存している接続情報（トークン）を削除する。マネーフォワード側の連携解除は、アプリポータルの「連携中アプリ」で行う
 export async function POST(req: Request) {
