@@ -385,6 +385,12 @@ export function parseSheetCsv(text: string, category: string): ImportResult {
       investor_mode: 'show',
     })
   }
+  // 「部屋」「メーカー」「品番」は、入っている行だけに付けている（SQLパッチの前でも取り込めるように）。
+  // ただし、まとめて追加するとき、行によって項目がそろっていないと、足りない行は「空（null）」として送られ、
+  // 「null value in column "room" ... violates not-null constraint」で失敗する。1行でも値があるなら、全行を同じ項目にそろえる
+  for (const k of ['room', 'maker', 'model_no'] as const) {
+    if (items.some(it => it[k] !== undefined)) for (const it of items) if (it[k] === undefined) it[k] = ''
+  }
   return { items, sections, skipped, mismatches }
 }
 
