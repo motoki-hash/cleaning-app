@@ -181,11 +181,11 @@ export default function RoughPrintSheet({
                     <div style={{ width: '28%', fontSize: 9.5, color: '#475569' }}>{t.category}</div>
                     <div style={{ flex: 1, fontWeight: 700 }}>{t.name}</div>
                   </div>
-                  <div style={{
-                    position: 'relative',
-                    backgroundImage: 'linear-gradient(to right, transparent calc(100% - 1px), #e2e8f0 0)',
-                    backgroundSize: `${100 / HALF_WEEKS}% 100%`,
-                  }}>
+                  <div style={{ position: 'relative' }}>
+                    {/* 週ごとの縦線。PDFでは背景画像（グラデーション）の細い線が消えることがあるため、実際の線（枠線）で描く */}
+                    {Array.from({ length: HALF_WEEKS }, (_, i) => (
+                      <div key={`v${i}`} style={{ position: 'absolute', top: 0, bottom: 0, left: `calc(${((i + 1) * 100) / HALF_WEEKS}% - 1px)`, width: 0, borderLeft: '1px solid #e2e8f0' }} />
+                    ))}
                     {rb.map(b => {
                       const s = Math.max(b.start_week!, h0)
                       const e = Math.min(b.start_week! + b.length_weeks!, h0 + HALF_WEEKS)

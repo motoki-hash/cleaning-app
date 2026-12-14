@@ -118,11 +118,11 @@ export default function PreopenPrintSheet({
                       <div style={{ flex: 1, fontWeight: 700, paddingLeft: 4 }}>{t.name}</div>
                       <div style={{ width: '22%', fontSize: 10, color: '#475569', paddingLeft: 4 }}>{t.assignee}</div>
                     </div>
-                    <div style={{
-                      position: 'relative',
-                      backgroundImage: 'linear-gradient(to right, transparent calc(100% - 1px), #e2e8f0 0)',
-                      backgroundSize: `${unit}% 100%`,
-                    }}>
+                    <div style={{ position: 'relative' }}>
+                      {/* 週（日）ごとの縦線。PDFでは背景画像（グラデーション）の細い線が消えることがあるため、実際の線（枠線）で描く */}
+                      {Array.from({ length: n }, (_, i) => (
+                        <div key={`v${i}`} style={{ position: 'absolute', top: 0, bottom: 0, left: `calc(${(i + 1) * unit}% - 1px)`, width: 0, borderLeft: '1px solid #e2e8f0' }} />
+                      ))}
                       {rowBars.map(({ b, cs, ce }) => {
                         const next = rowBars.filter(o => o.b.id !== b.id && o.cs > ce).sort((x, y) => x.cs - y.cs)[0]
                         const cls = BAR_COLORS[b.color]?.cls || BAR_COLORS.gray.cls
