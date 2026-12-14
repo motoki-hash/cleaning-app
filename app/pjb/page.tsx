@@ -111,7 +111,7 @@ function PlaceNames({ sub, address }: { sub?: string; address?: string }) {
   return (
     <div className="mt-1 leading-snug">
       {sub && <div className="text-[13px] text-slate-600 truncate">{sub}</div>}
-      {address && <div className="text-[12px] text-slate-500 break-words select-text cursor-text" onClick={e => e.stopPropagation()}>{address}</div>}
+      {address && <div className="text-[12px] text-slate-500 break-words select-text cursor-text" onClick={e => { e.preventDefault(); e.stopPropagation() }}>{address}</div>}
     </div>
   )
 }
