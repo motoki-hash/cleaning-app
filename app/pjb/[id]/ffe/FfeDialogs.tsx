@@ -72,6 +72,8 @@ export function ImportDialog({ onClose, onImport }: { onClose: () => void; onImp
           {f.result.error
             ? <div className="text-[12.5px] text-rose-600 mt-1">{f.result.error}</div>
             : <div className="text-[12.5px] text-slate-500 mt-1">{f.result.items.length}品目（小見出し {f.result.sections}個）を取り込みます{f.result.skipped > 0 ? `／商品名がなく読み飛ばした行 ${f.result.skipped}` : ''}</div>}
+          {f.result.priceNote && <div className="text-[12px] text-slate-500 mt-1">{f.result.priceNote}</div>}
+          {f.result.priceWarn && <div className="mt-1.5 rounded bg-rose-50 border border-rose-200 px-2 py-1.5 text-[12.5px] text-rose-800 break-words">{f.result.priceWarn}</div>}
           {f.result.mismatches.length > 0 && (
             <div className="mt-1.5 rounded bg-amber-50 border border-amber-200 px-2 py-1.5 text-[12.5px] text-amber-900">
               <div className="font-medium">シートの「合計（税込）」と、単価×数量が合わない行があります（シート側の式が上書きされている可能性）</div>

@@ -335,7 +335,7 @@ const toDate = (s: string): string | null => {
 
 // シートの「合計（税込）」と、単価×数量が合わない行（シート側の式の上書きなど）
 export type ImportMismatch = { name: string; unit: number; qty: number; sheetTotal: number }
-export type ImportResult = { items: Array<Omit<FfeItem, 'id' | 'project_id' | 'sort_order'>>; sections: number; skipped: number; mismatches: ImportMismatch[]; error?: string }
+export type ImportResult = { items: Array<Omit<FfeItem, 'id' | 'project_id' | 'sort_order'>>; sections: number; skipped: number; mismatches: ImportMismatch[]; error?: string; priceNote?: string; priceWarn?: string }
 
 export function parseSheetCsv(text: string, category: string): ImportResult {
   const rows = parseCsv(text)
@@ -346,6 +346,16 @@ export function parseSheetCsv(text: string, category: string): ImportResult {
   // 「合計（税込）」の列（単価の小数点以下が、CSVでは丸めて出力されるのを補うために読む）
   const totalCol = rows[hi].findIndex(h => norm(h) === '合計(税込)')
   const cell = (r: string[], f: keyof FfeItem) => { const c = idx.get(f); return c === undefined ? '' : (r[c] ?? '').trim() }
+  // 単価の列：見出しが「単価(税込)」でなくても、拾えるようにする（「単価」「単価(税別)」など）。見つからないときは、合計÷数量で補う
+  const heads = rows[hi].map(h => norm(h))
+  let priceNote = ''
+  let exclCol = -1   // 税別の単価の列（税込にするときは×1.1）
+  if (!idx.has('unit_price')) {
+    const plain = heads.findIndex(h => h.startsWith('単価') && !/税別|税抜/.test(h))
+    const excl = heads.findIndex(h => h.includes('単価') && /税別|税抜/.test(h))
+    if (plain >= 0) { idx.set('unit_price', plain); priceNote = `「${rows[hi][plain].replace(/\s+/g, '')}」の列を、税込の単価として読みました` }
+    else if (excl >= 0) { exclCol = excl; priceNote = `「${rows[hi][excl].replace(/\s+/g, '')}」の列に1.1をかけて、税込の単価にしました` }
+  }
 
   const items: ImportResult['items'] = []
   let section = '', sections = 0, skipped = 0
@@ -365,8 +375,11 @@ export function parseSheetCsv(text: string, category: string): ImportResult {
     const status = cell(r, 'status') || '未選定'
     const qty = toNum(cell(r, 'qty'))
     let unit = toNum(cell(r, 'unit_price'))
+    if (unit === 0 && exclCol >= 0) unit = Math.round(toNum(r[exclCol] ?? '') * 1.1)
     // シートの単価は 1,567.5円 のように小数を持っていても、CSVでは ¥1,568 に丸めて出る。
     // 合計（税込）が単価×数量と1〜2円ずれるだけなら、合計÷数量を単価として使う。大きくずれる行は、確認用に知らせる
+    // 単価が空のまま、合計（税込）だけ入っている行は、合計÷数量を単価にする
+    if (unit === 0 && totalCol >= 0 && qty > 0 && toNum(r[totalCol] ?? '') > 0) unit = Math.round((toNum(r[totalCol]) / qty) * 100) / 100
     if (totalCol >= 0 && qty > 0 && (r[totalCol] ?? '').trim() !== '') {
       const sheetTotal = toNum(r[totalCol])
       const diff = sheetTotal - unit * qty
@@ -391,7 +404,11 @@ export function parseSheetCsv(text: string, category: string): ImportResult {
   for (const k of ['room', 'maker', 'model_no'] as const) {
     if (items.some(it => it[k] !== undefined)) for (const it of items) if (it[k] === undefined) it[k] = ''
   }
-  return { items, sections, skipped, mismatches }
+  // 単価が全部0のときは、見出しを見せて、原因を探せるようにする
+  const priceWarn = items.length > 0 && items.every(it => !(it.unit_price > 0))
+    ? `単価（金額）が、読み取れませんでした。読み取った見出し：${rows[hi].map(h => h.replace(/\s+/g, '')).filter(Boolean).join(' ／ ')}`
+    : undefined
+  return { items, sections, skipped, mismatches, priceNote: priceNote || undefined, priceWarn }
 }
 
 // ファイル名から、区分（カテゴリ）を推測する
