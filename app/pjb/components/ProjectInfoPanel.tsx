@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { BUSINESSES, STAFF_FIELDS, normalizeBusiness, type StaffKey } from '@/lib/pjb/constants'
 import { fiscalYearOf, currentFiscal, dateToMonthInput, monthInputToDate } from '@/lib/pjb/fiscal'
@@ -169,14 +169,33 @@ function ProjectImage({ project, onSaved, save }: { project: Project; onSaved: (
     await save({ image_path: r.path }, '案件の画像', project.image_path ?? '', r.path)
     setBusy(false); onSaved()
   }
+  // コピーした画像を、このページで貼り付け（Cmd+V／Ctrl+V）できるようにする。文字を入力している最中は、何もしない
+  const pickRef = useRef(pick)
+  pickRef.current = pick
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      const f = Array.from(e.clipboardData?.files ?? []).find(x => x.type.startsWith('image/'))
+      if (!f) return
+      e.preventDefault()
+      pickRef.current(f)
+    }
+    document.addEventListener('paste', onPaste)
+    return () => document.removeEventListener('paste', onPaste)
+  }, [])
+  const [over, setOver] = useState(false)
   return (
     <div>
       <div className="text-[12px] text-slate-500 mb-1">案件の画像<span className="text-slate-400">（一覧のカードに出ます）</span></div>
-      <div className="relative aspect-[4/3] rounded-lg border border-dashed border-slate-300 bg-slate-50 overflow-hidden flex items-center justify-center">
+      <div
+        onDragOver={e => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
+        onDrop={e => { e.preventDefault(); setOver(false); pick(Array.from(e.dataTransfer.files).find(x => x.type.startsWith('image/'))) }}
+        className={`relative aspect-[4/3] rounded-lg border border-dashed overflow-hidden flex items-center justify-center ${over ? 'border-blue-500 bg-blue-50' : 'border-slate-300 bg-slate-50'}`}>
         {url
           // eslint-disable-next-line @next/next/no-img-element
           ? <img src={url} alt="案件の画像" className="w-full h-full object-cover" />
-          : <span className="text-[12px] text-slate-400 px-3 text-center">{project.image_path ? '読み込み中…' : '画像は、まだありません'}</span>}
+          : <span className="text-[12px] text-slate-400 px-3 text-center leading-relaxed">{project.image_path ? '読み込み中…' : <>画像を、コピーして貼り付け<br />（Cmd+V／Ctrl+V）<br />または、ここへドラッグ</>}</span>}
       </div>
       <div className="flex items-center gap-3 mt-1.5 text-[12.5px]">
         <label className={`text-blue-600 hover:underline cursor-pointer ${busy ? 'opacity-40 pointer-events-none' : ''}`}>
