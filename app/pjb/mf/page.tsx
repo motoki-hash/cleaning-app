@@ -85,7 +85,7 @@ export default function MfPage() {
 
   const ready = st && st.missing.length === 0 && st.tableReady
   return (
-    <TopShell active="members">
+    <TopShell active="mf">
       <div className="max-w-3xl mx-auto px-4 py-5 pb-24">
         <h1 className="text-[20px] font-semibold text-slate-900 mb-1">マネーフォワード クラウド請求書の連携</h1>
         <p className="text-[13px] text-slate-500 mb-4">マネーフォワード クラウド請求書で作った請求書を、アプリの売上請求に取り込むための設定です。請求書は「読むだけ」で、作成や変更はしません。</p>
