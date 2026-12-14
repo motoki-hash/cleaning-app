@@ -48,13 +48,21 @@ function CardImage({ path }: { path?: string | null }) {
     </div>
   )
 }
+// カードの見出し：ホテル名が基本。ホテル名がなければ物件名、どちらもなければ案件名（最初に作るときに入れた名前は、物件名として扱う）
+type Namey = { name: string; hotel_name?: string | null; property_name?: string | null; address?: string | null }
+const cardTitles = (ps: Namey[]) => {
+  const pick = (f: (p: Namey) => string | null | undefined) => ps.map(f).find(x => !!x && x.trim() !== '')?.trim() ?? ''
+  const hotel = pick(p => p.hotel_name), prop = pick(p => p.property_name), name = ps[0].name
+  const title = hotel || prop || name
+  const sub = hotel ? (prop || name) : ''
+  return { title, sub: sub && sub !== title ? sub : '', address: pick(p => p.address) }
+}
 // ホテル名・物件名（入っているものだけ）
-function PlaceNames({ hotel, property, address }: { hotel?: string | null; property?: string | null; address?: string | null }) {
-  if (!hotel && !property && !address) return null
+function PlaceNames({ sub, address }: { sub?: string; address?: string }) {
+  if (!sub && !address) return null
   return (
-    <div className="mt-1.5 leading-snug">
-      {hotel && <div className="text-[13.5px] font-medium text-slate-800 truncate">{hotel}</div>}
-      {property && <div className="text-[12.5px] text-slate-600 truncate">{property}</div>}
+    <div className="mt-1 leading-snug">
+      {sub && <div className="text-[13px] text-slate-600 truncate">{sub}</div>}
       {address && <div className="text-[12px] text-slate-400 truncate">{address}</div>}
     </div>
   )
@@ -124,7 +132,7 @@ export default function PjbHomePage() {
     const list = cards.filter(c => {
       if (businessFilter !== 'すべて' && c.business !== businessFilter) return false
       if (person && !c.pmNames.includes(person) && !c.qaNames.includes(person) && !c.designNames.includes(person)) return false
-      if (query && !c.project.name.includes(query)) return false
+      if (query && ![c.project.name, c.project.hotel_name, c.project.property_name, c.project.address].some(x => (x ?? '').toLowerCase().includes(query.toLowerCase()))) return false
       if (filter === '未着手') return c.project.status === '未着手'
       if (filter === '進行中') return c.project.status === '進行中'
       if (filter === '完了') return c.project.status === '完了'
@@ -210,7 +218,7 @@ export default function PjbHomePage() {
           <input
             value={query}
             onChange={e => setQuery(e.target.value)}
-            placeholder="案件名で検索"
+            placeholder="案件名・ホテル名・物件名で検索"
             className="w-full sm:w-64 border border-slate-200 bg-white rounded-lg px-3 py-2 text-[14px]"
           />
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
@@ -332,6 +340,7 @@ const STATUS_PILL: Record<Project['status'], string> = {
 
 function ProjectCard({ data, onDelete }: { data: ProjectCardData; onDelete?: (t: { id: string; name: string }) => void }) {
   const { project } = data
+  const names = cardTitles([project])
   const over = data.remaining < 0
   const tone = over ? 'border-rose-300' : 'border-slate-200'
   const kpi = hasBudgetKpi(data.business)
@@ -342,8 +351,8 @@ function ProjectCard({ data, onDelete }: { data: ProjectCardData; onDelete?: (t:
       <CardImage path={project.image_path} />
       <div className="flex items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
-          <div className="text-[15px] font-semibold text-slate-900 truncate">{project.name}</div>
-          <PlaceNames hotel={project.hotel_name} property={project.property_name} address={project.address} />
+          <div className="text-[15px] font-semibold text-slate-900 truncate">{names.title}</div>
+          <PlaceNames sub={names.sub} address={names.address} />
           <span className={`inline-block mt-1 text-[12px] px-2 py-0.5 rounded-full border font-medium ${STATUS_PILL[project.status]}`}>
             {project.status}
           </span>
@@ -393,6 +402,7 @@ const uniqueNames = (names: string[]) => Array.from(new Set(names))
 
 function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete?: (t: { id: string; name: string }) => void }) {
   const first = members[0]
+  const names = cardTitles(members.map(c => c.project))
   const sum = (f: (c: ProjectCardData) => number) => members.reduce((s, c) => s + f(c), 0)
   const remaining = sum(c => c.remaining)
   const over = remaining < 0
@@ -405,8 +415,8 @@ function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete
       <CardImage path={members.find(c => c.project.image_path)?.project.image_path} />
       <div className="flex items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
-          <Link href={`/pjb/${first.project.id}/all`} className="block text-[15px] font-semibold text-slate-900 truncate hover:underline">{first.project.name}</Link>
-          <PlaceNames hotel={members.find(c => c.project.hotel_name)?.project.hotel_name} property={members.find(c => c.project.property_name)?.project.property_name} address={members.find(c => c.project.address)?.project.address} />
+          <Link href={`/pjb/${first.project.id}/all`} className="block text-[15px] font-semibold text-slate-900 truncate hover:underline">{names.title}</Link>
+          <PlaceNames sub={names.sub} address={names.address} />
           <span className="inline-block mt-1 text-[12px] px-2 py-0.5 rounded-full border border-slate-200 bg-white text-slate-600">{first.business}</span>
           <span className="inline-block mt-1 ml-1.5 text-[12px] px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600">{members.length}期</span>
           <Link href={`/pjb/${first.project.id}/all`} className="inline-block mt-1 ml-1.5 text-[12px] text-blue-700 hover:underline">全期のダッシュボード ›</Link>
