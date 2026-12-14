@@ -1,9 +1,9 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import TopShell from '../components/TopShell'
 import { supabase } from '@/lib/supabase'
-import { formatDateTime } from '@/lib/pjb/format'
+import { formatDateTime, formatYen } from '@/lib/pjb/format'
 
 // マネーフォワード クラウド請求書との連携の状況と、許可・解除。
 // 連携は「請求書を読むだけ」。取得した情報は、この会社の売上請求の管理にだけ使う（APIの利用規約に沿って）。
@@ -71,6 +71,18 @@ export default function MfPage() {
     setProbe(JSON.stringify(j, null, 2))
   }
 
+  const [syncing, setSyncing] = useState(false)
+  const [inboxVersion, setInboxVersion] = useState(0)
+  const runSync = async () => {
+    setSyncing(true)
+    const r = await fetch('/api/pjb/mf/sync', { method: 'POST', headers: await authHeader() })
+    const j = await r.json().catch(() => ({ ok: false, note: '応答を読めませんでした' }))
+    setSyncing(false)
+    const base = j.note ?? j.error ?? '取り込めませんでした'
+    setMsg({ tone: j.ok ? 'ok' : 'err', text: j.ok && j.sumMismatch ? `${base}／注意：税抜＋消費税が税込と合わない請求書が ${j.sumMismatch}件あります` : base })
+    load(); setInboxVersion(v => v + 1)
+  }
+
   const ready = st && st.missing.length === 0 && st.tableReady
   return (
     <TopShell active="members">
@@ -100,11 +112,14 @@ export default function MfPage() {
 
             <div className="flex gap-2">
               <button disabled={!ready || busy} onClick={connect} className="px-3.5 py-1.5 rounded-md bg-blue-600 text-white text-[13px] font-medium disabled:opacity-40">{st.connected ? '連携をやり直す' : '連携を許可する（マネーフォワードへ移動）'}</button>
+              {st.connected && <button disabled={busy || syncing} onClick={runSync} className="px-3.5 py-1.5 rounded-md bg-emerald-600 text-white text-[13px] font-medium disabled:opacity-40">{syncing ? '取り込み中…' : '今すぐ取り込む'}</button>}
               {st.connected && <button disabled={busy} onClick={runProbe} className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-[13px] text-slate-700 hover:bg-slate-50">接続のテスト（項目だけ確認）</button>}
               {st.connected && <button disabled={busy} onClick={disconnect} className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-[13px] text-slate-700 hover:bg-slate-50">接続情報を削除</button>}
             </div>
           </div>
         )}
+
+        {st?.connected && <Inbox version={inboxVersion} onMsg={setMsg} />}
 
         {probe && (
           <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
@@ -127,5 +142,108 @@ export default function MfPage() {
         </div>
       </div>
     </TopShell>
+  )
+}
+
+
+type Billing = { mf_id: string; billing_number: string; title: string; memo: string; partner_name: string; billing_date: string | null; amount_incl: number; payment_status: string; project_id: string | null; ignored: boolean }
+type ProjectLite = { id: string; name: string; period_no: number | null; period_label: string | null; business: string | null }
+
+// 取り込み箱：請求書コードで案件が決まらなかった請求書。人が案件を選んで割り当てる（または「対象外」にする）
+function Inbox({ version, onMsg }: { version: number; onMsg: (m: { tone: 'ok' | 'err'; text: string }) => void }) {
+  const [rows, setRows] = useState<Billing[] | null>(null)
+  const [projects, setProjects] = useState<ProjectLite[]>([])
+  const [ready, setReady] = useState(true)
+  const [view, setView] = useState<'inbox' | 'ignored'>('inbox')
+  const [q, setQ] = useState('')
+  const [limit, setLimit] = useState(30)
+  const [pick, setPick] = useState<Record<string, string>>({})
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    const [b, p] = await Promise.all([
+      supabase.from('pjb_mf_billings').select('mf_id, billing_number, title, memo, partner_name, billing_date, amount_incl, payment_status, project_id, ignored').order('billing_date', { ascending: false, nullsFirst: false }).range(0, 999),
+      supabase.from('pjb_projects').select('id, name, period_no, period_label, business').order('name').range(0, 999),
+    ])
+    if (b.error) { setReady(false); setRows([]); return }
+    setReady(true); setRows((b.data || []) as Billing[]); setProjects((p.data || []) as ProjectLite[])
+  }, [])
+  useEffect(() => { load() }, [load, version])
+
+  const label = (p: ProjectLite) => `${p.name}${p.period_label ? ` ${p.period_label}` : p.period_no ? ` ${p.period_no}期` : ''}`
+  // 同じ取引先の請求書が、すでに入っている案件を、先頭の候補にする
+  const candidates = useMemo(() => {
+    const m = new Map<string, Set<string>>()
+    for (const r of rows ?? []) if (r.project_id && r.partner_name) m.set(r.partner_name, (m.get(r.partner_name) ?? new Set()).add(r.project_id))
+    return m
+  }, [rows])
+
+  const act = async (mf_id: string, body: Record<string, unknown>, done: string) => {
+    setBusyId(mf_id)
+    const r = await fetch('/api/pjb/mf/assign', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(await authHeader()) }, body: JSON.stringify({ mf_id, ...body }) })
+    const j = await r.json().catch(() => ({}))
+    setBusyId(null)
+    if (!r.ok) { onMsg({ tone: 'err', text: j.error ?? '保存できませんでした' }); return }
+    onMsg({ tone: 'ok', text: done }); load()
+  }
+
+  if (rows === null) return null
+  if (!ready) return <div className="mt-4 text-[13px] rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2"><code className="px-1 bg-white rounded">supabase-pj-budget-patch-050.sql</code> を、PJ予算管理のSupabaseで実行してください。</div>
+
+  const inbox = rows.filter(r => !r.project_id && !r.ignored)
+  const ignored = rows.filter(r => r.ignored)
+  const linked = rows.filter(r => r.project_id).length
+  const list = (view === 'inbox' ? inbox : ignored).filter(r => !q || `${r.partner_name} ${r.title} ${r.memo} ${r.billing_number}`.includes(q))
+
+  return (
+    <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-center gap-3 mb-2">
+        <div className="text-[14px] font-semibold text-slate-800">取り込み箱</div>
+        <div className="text-[12.5px] text-slate-500">案件に入った {linked}件／取り込み箱 {inbox.length}件／対象外 {ignored.length}件</div>
+        <div className="ml-auto flex gap-1">
+          {(['inbox', 'ignored'] as const).map(v => <button key={v} onClick={() => { setView(v); setLimit(30) }} className={`px-2.5 py-1 rounded-md border text-[12.5px] ${view === v ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300'}`}>{v === 'inbox' ? '取り込み箱' : '対象外'}</button>)}
+        </div>
+      </div>
+      <p className="text-[12px] text-slate-500 mb-2">請求書の「メモ」に、案件の請求書コード（売上請求の画面に出ます）を貼ると、自動で案件に入ります。コードがないものは、ここで案件を選んでください。</p>
+      <input value={q} onChange={e => { setQ(e.target.value); setLimit(30) }} placeholder="取引先・件名で絞り込む" className="w-full max-w-xs px-2 py-1.5 rounded-md border border-slate-300 text-[13px] mb-2" />
+      {list.length === 0 ? <div className="text-[13px] text-slate-400 py-4 text-center">{view === 'inbox' ? '取り込み箱は、空です' : '対象外の請求書は、ありません'}</div> : (
+        <div className="overflow-x-auto">
+          <table className="min-w-full text-[12.5px]">
+            <thead><tr className="text-slate-500 text-[12px] bg-slate-50">{['請求日', '取引先', '件名／メモ', '税込', '入金', '案件', ''].map(h => <th key={h} className="text-left font-medium px-2 py-1.5 whitespace-nowrap">{h}</th>)}</tr></thead>
+            <tbody>
+              {list.slice(0, limit).map(r => {
+                const cand = candidates.get(r.partner_name)
+                const sorted = cand ? [...projects.filter(p => cand.has(p.id)), ...projects.filter(p => !cand.has(p.id))] : projects
+                return (
+                  <tr key={r.mf_id} className="border-t border-slate-100 align-top">
+                    <td className="px-2 py-1.5 whitespace-nowrap">{r.billing_date ?? '—'}</td>
+                    <td className="px-2 py-1.5">{r.partner_name || '—'}</td>
+                    <td className="px-2 py-1.5 max-w-[16rem]"><div className="truncate" title={r.title}>{r.title || '（件名なし）'}</div>{r.memo && <div className="truncate text-slate-400" title={r.memo}>{r.memo}</div>}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums whitespace-nowrap">{formatYen(r.amount_incl)}</td>
+                    <td className="px-2 py-1.5 whitespace-nowrap">{r.payment_status === '入金済み' ? '入金済' : '未入金'}</td>
+                    <td className="px-2 py-1.5">
+                      {view === 'inbox' ? (
+                        <select value={pick[r.mf_id] ?? ''} onChange={e => setPick({ ...pick, [r.mf_id]: e.target.value })} className="px-1.5 py-1 rounded-md border border-slate-300 text-[12.5px] bg-white w-52">
+                          <option value="">案件を選ぶ</option>
+                          {cand && <optgroup label="同じ取引先の請求書がある案件">{sorted.filter(p => cand.has(p.id)).map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}</optgroup>}
+                          <optgroup label="すべての案件">{sorted.filter(p => !cand?.has(p.id)).map(p => <option key={p.id} value={p.id}>{label(p)}</option>)}</optgroup>
+                        </select>
+                      ) : null}
+                    </td>
+                    <td className="px-2 py-1.5 whitespace-nowrap">
+                      {view === 'inbox' ? (<>
+                        <button disabled={!pick[r.mf_id] || busyId === r.mf_id} onClick={() => act(r.mf_id, { project_id: pick[r.mf_id] }, '案件に割り当てました')} className="px-2.5 py-1 rounded-md bg-blue-600 text-white text-[12.5px] disabled:opacity-40 mr-1.5">割り当てる</button>
+                        <button disabled={busyId === r.mf_id} onClick={() => act(r.mf_id, { ignored: true }, '対象外にしました')} className="text-slate-400 hover:text-rose-600">対象外</button>
+                      </>) : <button disabled={busyId === r.mf_id} onClick={() => act(r.mf_id, { ignored: false }, '取り込み箱に戻しました')} className="text-blue-600 hover:underline">取り込み箱に戻す</button>}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {list.length > limit && <button onClick={() => setLimit(limit + 50)} className="mt-2 text-[12.5px] text-blue-600 hover:underline">もっと見る（残り {list.length - limit}件）</button>}
+        </div>
+      )}
+    </div>
   )
 }

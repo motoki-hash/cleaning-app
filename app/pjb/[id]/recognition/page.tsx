@@ -9,6 +9,7 @@ import { useProjectData } from '@/lib/pjb/useProjectData'
 import { logActivity } from '@/lib/pjb/activity'
 import { currentMemberName } from '@/lib/pjb/member'
 import { formatYen, formatSignedYen } from '@/lib/pjb/format'
+import { invoiceCodeOf } from '@/lib/pjb/mfCode'
 import { recognitionSummary, monthOfDate, inclOf, paySummary, payState, PAY_LABEL, type PayState, type SalesInvoice } from '@/lib/pjb/recognition'
 
 const BUCKET = 'pjb-files'   // 書類機能と同じ、非公開の保存先
@@ -147,6 +148,12 @@ export default function RecognitionPage() {
       </div>
 
       <SectionTitle action={<a href="/pjb/mf" className="text-[13px] text-slate-500 hover:text-slate-800">マネーフォワード連携 ›</a>}>売上請求 <span className="text-[12px] font-normal text-slate-400 ml-1">分割請求は、複数行で登録できます（税抜・税込とも）</span></SectionTitle>
+      <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 mb-2 flex flex-wrap items-center gap-2 text-[12.5px] text-slate-600">
+        <span>この案件の請求書コード：</span>
+        <code className="px-1.5 py-0.5 bg-slate-100 rounded text-[13px] font-semibold text-slate-800">{invoiceCodeOf(id)}</code>
+        <button onClick={() => navigator.clipboard?.writeText(invoiceCodeOf(id)).then(() => alert('コピーしました。マネーフォワードの請求書の「メモ」に貼ってください'))} className="px-2 py-0.5 rounded-md border border-slate-300 text-slate-700 hover:bg-slate-50">コピー</button>
+        <span className="text-slate-400">マネーフォワードで請求書を作るとき、「メモ」に貼ると、取り込み時に、この案件の売上請求へ自動で入ります</span>
+      </div>
       {invReady ? (
         <InvoiceSection projectId={id} invoices={invoices} salesItems={(salesItems ?? []).filter(s => categories.find(c => c.id === s.category_id)?.group_name === 'BNS予算')} onChanged={loadInvoices} />
       ) : null}
@@ -266,6 +273,23 @@ function InvoiceSection({ projectId, invoices, salesItems, onChanged }: {
     await patch(inv, { file_path: path, file_name: f.name }, 'PDF', inv.file_name ?? '', f.name)
   }
 
+  // マネーフォワードの請求書のPDF：アプリには保存せず、見るときに、マネーフォワードから取って開く
+  const openMf = async (inv: SalesInvoice) => {
+    const { data: ses } = await supabase.auth.getSession()
+    const r = await fetch('/api/pjb/mf/pdf', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ses.session?.access_token ?? ''}` }, body: JSON.stringify({ mf_id: inv.mf_billing_id }) })
+    if (!r.ok) { const j = await r.json().catch(() => ({})); alert(`PDFを開けませんでした：${j.error ?? r.status}`); return }
+    window.open(URL.createObjectURL(await r.blob()), '_blank', 'noopener')
+  }
+  // 取り込んだ請求書を、この案件から外す（取り込み箱に戻る。請求書コードがメモに残っていれば、次の取り込みで、また入る）
+  const unlinkMf = async (inv: SalesInvoice) => {
+    if (!confirm(`この請求書（${inv.invoice_no || '番号なし'}）を、この案件から外して、取り込み箱に戻しますか？\n（メモに請求書コードが残っていると、次の取り込みで、また入ります）`)) return
+    const { data: ses } = await supabase.auth.getSession()
+    const r = await fetch('/api/pjb/mf/assign', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ses.session?.access_token ?? ''}` }, body: JSON.stringify({ mf_id: inv.mf_billing_id, project_id: null }) })
+    if (!r.ok) { const j = await r.json().catch(() => ({})); alert(`外せませんでした：${j.error ?? r.status}`); return }
+    await logActivity({ projectId, action: 'delete', entityType: 'sales_invoice', entityLabel: `売上請求${inv.invoice_no ? ` ${inv.invoice_no}` : ''}（マネーフォワード）を外した`, before: inv.amount_excl })
+    onChanged()
+  }
+
   const itemTitle = (sid: string | null) => salesItems.find(s => s.id === sid)?.title ?? ''
 
   return (
@@ -280,7 +304,16 @@ function InvoiceSection({ projectId, invoices, salesItems, onChanged }: {
               {invoices.map(inv => (
                 <Fragment key={inv.id}>
                   <tr className="border-t border-slate-100">
-                    <td className="px-1.5 py-1"><PayPill state={payState(inv)} /></td>
+                    <td className="px-1.5 py-1"><PayPill state={payState(inv)} />{inv.mf_billing_id && <div className="text-[10.5px] text-slate-400 mt-0.5 whitespace-nowrap">{inv.received_amount ? '入金済（MF）' : ''}</div>}</td>
+                    {inv.mf_billing_id ? (<>
+                    <td className="px-1.5 py-1.5 whitespace-nowrap">{inv.invoice_no || '—'}<div className="text-[10.5px] text-slate-400">マネーフォワード クラウド請求書から取得</div></td>
+                    <td className="px-1.5 py-1.5 whitespace-nowrap">{inv.invoice_date ?? '—'}</td>
+                    <td className="px-1.5 py-1.5 text-right tabular-nums">{formatYen(inv.amount_excl)}</td>
+                    <td className="px-1.5 py-1.5 text-right tabular-nums">{formatYen(inv.amount_incl)}</td>
+                    <td className="px-1.5 py-1.5 whitespace-nowrap">{inv.due_date ?? '—'}</td>
+                    <td className="px-1.5 py-1.5 text-slate-400">—</td>
+                    <td className="px-1.5 py-1.5 text-right tabular-nums">{inv.received_amount ? formatYen(inv.received_amount) : ''}</td>
+                    </>) : (<>
                     <td className="px-1.5 py-1"><Txt value={inv.invoice_no} w="w-28" onCommit={v => patch(inv, { invoice_no: v }, '番号', inv.invoice_no, v)} /></td>
                     <td className="px-1.5 py-1"><Dt value={inv.invoice_date} onCommit={v => patch(inv, { invoice_date: v }, '請求日', inv.invoice_date ?? '', v ?? '')} /></td>
                     <td className="px-1.5 py-1"><Money value={inv.amount_excl} onCommit={v => patch(inv, inclOf(inv.amount_excl) === inv.amount_incl ? { amount_excl: v, amount_incl: inclOf(v) } : { amount_excl: v }, '税抜', inv.amount_excl, v)} /></td>
@@ -288,6 +321,7 @@ function InvoiceSection({ projectId, invoices, salesItems, onChanged }: {
                     <td className="px-1.5 py-1"><Dt value={inv.due_date} onCommit={v => patch(inv, { due_date: v }, '入金予定日', inv.due_date ?? '', v ?? '')} /></td>
                     <td className="px-1.5 py-1"><Dt value={inv.received_at} onCommit={v => patch(inv, { received_at: v, ...(v && inv.received_amount == null ? { received_amount: inv.amount_incl } : {}) }, '入金日', inv.received_at ?? '', v ?? '')} /></td>
                     <td className="px-1.5 py-1"><Money value={inv.received_amount ?? 0} blankZero onCommit={v => patch(inv, { received_amount: v || null }, '入金額', inv.received_amount ?? '', v)} /></td>
+                    </>)}
                     <td className="px-1.5 py-1">
                       <select value={inv.sales_item_id ?? ''} onChange={e => patch(inv, { sales_item_id: e.target.value || null }, '売上項目', itemTitle(inv.sales_item_id), itemTitle(e.target.value || null))} className={`${inp} w-32`}>
                         <option value="">（指定なし）</option>
@@ -296,10 +330,15 @@ function InvoiceSection({ projectId, invoices, salesItems, onChanged }: {
                     </td>
                     <td className="px-1.5 py-1"><Txt value={inv.notes} w="w-36" onCommit={v => patch(inv, { notes: v }, 'メモ', inv.notes, v)} /></td>
                     <td className="px-1.5 py-1 whitespace-nowrap">
+                      {inv.mf_billing_id ? (<>
+                        <button onClick={() => openMf(inv)} className="text-blue-600 hover:underline mr-2">PDF</button>
+                        <button onClick={() => unlinkMf(inv)} className="text-slate-400 hover:text-rose-600" title="この案件から外して、取り込み箱に戻します">外す</button>
+                      </>) : (<>
                       {inv.file_path
                         ? <button onClick={() => open(inv)} className="text-blue-600 hover:underline mr-2" title={inv.file_name ?? 'PDF'}>PDF</button>
                         : <label className="text-slate-400 hover:text-blue-600 cursor-pointer mr-2">PDF追加<input type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => { attach(inv, e.target.files?.[0]); e.target.value = '' }} /></label>}
                       <button onClick={() => del(inv)} className="text-slate-400 hover:text-rose-600">削除</button>
+                      </>)}
                     </td>
                   </tr>
                 </Fragment>

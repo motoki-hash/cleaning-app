@@ -13,5 +13,8 @@ export async function POST(req: Request) {
   if (!admin) return NextResponse.json({ error: 'サーバーの設定が未完了です' }, { status: 500 })
   const { error } = await admin.from('pjb_mf_connection').delete().eq('id', 1)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  // 連携をやめたときは、マネーフォワードから取り込んだ情報（写しと、そこから作った売上請求）も削除する
+  await admin.from('pjb_sales_invoices').delete().not('mf_billing_id', 'is', null)
+  await admin.from('pjb_mf_billings').delete().neq('mf_id', '')
   return NextResponse.json({ ok: true })
 }

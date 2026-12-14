@@ -22,6 +22,7 @@ export type SalesInvoice = {
   file_name: string | null
   notes: string
   created_at: string
+  mf_billing_id?: string | null   // マネーフォワードから取り込んだ請求（SQLパッチ050）。空なら手入力
 }
 
 export const TAX_RATE = 1.1
