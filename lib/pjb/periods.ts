@@ -49,7 +49,7 @@ export async function renameGroup(projectId: string, next: string): Promise<stri
   return null
 }
 
-const CARRY_OVER = ['business', 'client_name', 'operator_name', 'address', 'design_company', 'contractor_company', 'pm_name', 'qa_name'] as const
+const CARRY_OVER = ['business', 'client_name', 'operator_name', 'address', 'hotel_name', 'property_name', 'image_path', 'design_company', 'contractor_company', 'pm_name', 'qa_name'] as const
 
 // 今の案件に新しい期を足す。事業・会社・担当者は引き継ぎ、予算は新しく作る（売上計上月は期ごと）。成功したら新しい期のIDを返す
 export async function addPeriod(sourceId: string, opts: { label: string; salesMonth: string | null }): Promise<{ id?: string; error?: string }> {

@@ -28,6 +28,9 @@ export type Project = {
   period_label?: string | null
   operator_name?: string | null
   address?: string | null
+  hotel_name?: string | null             // ホテル名（パッチ051）
+  property_name?: string | null          // 物件名（パッチ051）
+  image_path?: string | null             // 案件の画像（Storage pjb-files。パッチ051）
   schedule_base_date?: string | null
   schedule_open_week?: number | null
   schedule_open_label?: string | null   // OPEN予定の列に出す文言（空＝OPEN）

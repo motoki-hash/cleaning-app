@@ -13,6 +13,7 @@ import { formatYen, formatSignedYen, formatPercent } from '@/lib/pjb/format'
 import { budgetGapStatus, hasBudgetKpi } from '@/lib/pjb/calc'
 import { periodLabelOf } from '@/lib/pjb/periods'
 import { useMeetingData } from '@/lib/pjb/meeting'
+import { useImageUrls } from '@/lib/pjb/projectImage'
 import { useInvoiceCounts } from '@/lib/pjb/useInvoiceCounts'
 import { completenessRowsOf, type Missing } from '@/lib/pjb/completeness'
 import { MoneyInput } from './components/ui'
@@ -32,6 +33,32 @@ const GapChip = ({ id }: { id: string }) => {
   return <span title={`入力が足りない項目：${g.map(x => x.label).join('、')}`} className="text-[11.5px] px-1.5 py-0.5 rounded-full border border-amber-300 bg-amber-50 text-amber-800 font-medium whitespace-nowrap">未入力 {g.length}</span>
 }
 
+// 案件の画像（保存場所 → 表示用URL）を、一覧でまとめて作って、カードに配る
+const ImgCtx = createContext<Map<string, string>>(new Map())
+function CardImage({ path }: { path?: string | null }) {
+  const url = useContext(ImgCtx).get(path ?? '')
+  return (
+    <div className="-mx-4 -mt-4 mb-3 pt-[3px]">
+      <div className="h-36 overflow-hidden rounded-t-[7px] bg-slate-100 flex items-center justify-center">
+        {path
+          // eslint-disable-next-line @next/next/no-img-element
+          ? (url && <img src={url} alt="" loading="lazy" className="w-full h-full object-cover" />)
+          : <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="#CBD5E1" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M14 9h5a1 1 0 0 1 1 1v11M3 21h18M8 8h2M8 12h2M8 16h2M17 13h1M17 17h1" /></svg>}
+      </div>
+    </div>
+  )
+}
+// ホテル名・物件名（入っているものだけ）
+function PlaceNames({ hotel, property }: { hotel?: string | null; property?: string | null }) {
+  if (!hotel && !property) return null
+  return (
+    <div className="mt-1.5 leading-snug">
+      {hotel && <div className="text-[13px] font-medium text-slate-800 truncate">{hotel}</div>}
+      {property && <div className="text-[12.5px] text-slate-500 truncate">{property}</div>}
+    </div>
+  )
+}
+
 type SortKey = 'newest' | 'business' | 'name' | 'budget' | 'sell' | 'profit' | 'margin'
 const SORT_LABELS: Record<SortKey, string> = {
   newest: '登録が新しい順', business: '事業別（illi → Kyo → Setup）', name: '案件名順', budget: '総予算が大きい順', sell: '売上が大きい順', profit: '利益が大きい順', margin: '利益率が高い順',
@@ -45,6 +72,7 @@ export default function PjbHomePage() {
   const { cards, loading, reload: load } = useProjectCards(checked)
   const meeting = useMeetingData()
   const invoiceCount = useInvoiceCounts()
+  const imageUrls = useImageUrls(cards.map(c => c.project.image_path))
   const gaps = useMemo(() => new Map(completenessRowsOf({ projects: meeting.projects, cards, risks: meeting.risks, autoBy: meeting.autoBy, schedBy: meeting.schedBy, updates: meeting.updates, invoiceCount }).map(r => [r.p.id, r.c.missing] as const)), [meeting.projects, cards, meeting.risks, meeting.autoBy, meeting.schedBy, meeting.updates, invoiceCount])
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('全て')
@@ -134,6 +162,7 @@ export default function PjbHomePage() {
 
   return (
     <GapsCtx.Provider value={gaps}>
+    <ImgCtx.Provider value={imageUrls}>
     <TopShell active="home">
     <div className="min-h-screen bg-slate-100 pb-24">
       {/* 上部：タイトル＋状況のタイル（明るい背景） */}
@@ -271,6 +300,7 @@ export default function PjbHomePage() {
       {showNew && <NewProjectModal onClose={() => setShowNew(false)} onCreated={(id) => router.push(`/pjb/${id}`)} />}
     </div>
     </TopShell>
+    </ImgCtx.Provider>
     </GapsCtx.Provider>
   )
 }
@@ -291,9 +321,11 @@ function ProjectCard({ data, onDelete }: { data: ProjectCardData; onDelete?: (t:
 
   return (
     <Link href={`/pjb/${project.id}`} style={{ '--pjb-accent': bizColor(data.business) } as React.CSSProperties} className={`pjb-card block rounded-xl border bg-white p-4 ${tone}`}>
+      <CardImage path={project.image_path} />
       <div className="flex items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
           <div className="text-[15px] font-semibold text-slate-900 truncate">{project.name}</div>
+          <PlaceNames hotel={project.hotel_name} property={project.property_name} />
           <span className={`inline-block mt-1 text-[12px] px-2 py-0.5 rounded-full border font-medium ${STATUS_PILL[project.status]}`}>
             {project.status}
           </span>
@@ -382,9 +414,11 @@ function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete
 
   return (
     <div style={{ '--pjb-accent': bizColor(first.business) } as React.CSSProperties} className={`pjb-card rounded-xl border bg-white p-4 ${over ? 'border-rose-300' : 'border-slate-200'}`}>
+      <CardImage path={members.find(c => c.project.image_path)?.project.image_path} />
       <div className="flex items-start justify-between gap-2 mb-3">
         <div className="min-w-0">
           <Link href={`/pjb/${first.project.id}/all`} className="block text-[15px] font-semibold text-slate-900 truncate hover:underline">{first.project.name}</Link>
+          <PlaceNames hotel={members.find(c => c.project.hotel_name)?.project.hotel_name} property={members.find(c => c.project.property_name)?.project.property_name} />
           <span className="inline-block mt-1 text-[12px] px-2 py-0.5 rounded-full border border-slate-200 bg-white text-slate-600">{first.business}</span>
           <span className="inline-block mt-1 ml-1.5 text-[12px] px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600">{members.length}期</span>
           <Link href={`/pjb/${first.project.id}/all`} className="inline-block mt-1 ml-1.5 text-[12px] text-blue-700 hover:underline">全期のダッシュボード ›</Link>

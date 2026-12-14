@@ -7,6 +7,7 @@ import { fiscalYearOf, currentFiscal, dateToMonthInput, monthInputToDate } from 
 import { logActivity } from '@/lib/pjb/activity'
 import { isCommitEnter } from './ui'
 import { ProjectAssignees } from './AssigneeEditor'
+import { uploadProjectImage, useImageUrls } from '@/lib/pjb/projectImage'
 import type { Project } from '@/lib/pjb/types'
 
 // 案件の基本情報：事業・売上計上月・担当者（進行管理／品質管理／設計会社／施工会社／クライアント）。すべて任意で、いつでも編集できる
@@ -73,6 +74,24 @@ export default function ProjectInfoPanel({ project, onChanged }: { project: Proj
         <span className="text-[14px] font-semibold text-slate-900">案件情報</span>
         <span className="text-[12px] text-slate-400"><span className="inline-block w-3 h-3 rounded-sm bg-amber-100 border border-amber-400 align-[-2px] mr-1" />黄色は、入力が必要な欄です。あとからいつでも入力・変更できます</span>
       </div>
+      {project.hotel_name === undefined && <div className="mb-3 text-[12.5px] rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-3 py-2"><code className="px-1 bg-white rounded">supabase-pj-budget-patch-051.sql</code> を、PJ予算管理のSupabaseで実行すると、ホテル名・物件名・画像を入れられます。</div>}
+      {project.hotel_name !== undefined && (
+        <div className="mb-4 pb-4 border-b border-slate-100 grid gap-3 lg:grid-cols-[14rem_1fr]">
+          <ProjectImage project={project} onSaved={onChanged} save={save} />
+          <div className="grid gap-3 sm:grid-cols-2 content-start">
+            <Field label="ホテル名" value={project.hotel_name ?? ''} hint="一覧のカードに出ます"
+              onSave={v => save({ hotel_name: v.trim() || null }, 'ホテル名', project.hotel_name, v.trim())} />
+            <Field label="物件名" value={project.property_name ?? ''} hint="一覧のカードに出ます"
+              onSave={v => save({ property_name: v.trim() || null }, '物件名', project.property_name, v.trim())} />
+            <div className="sm:col-span-2">
+              <Field label="住所" value={project.address ?? ''}
+                onSave={v => save({ address: v.trim() || null }, '住所', project.address, v.trim())} />
+            </div>
+            <Field label="運営会社" value={project.operator_name ?? ''} list="pjb-companies"
+              onSave={v => save({ operator_name: v.trim() || null }, '運営会社', project.operator_name, v.trim())} />
+          </div>
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className="grid gap-1 content-start">
           <span className="text-[12px] text-slate-500">事業</span>
@@ -131,6 +150,40 @@ export default function ProjectInfoPanel({ project, onChanged }: { project: Proj
             }}
           />
         </div>
+      </div>
+    </div>
+  )
+}
+
+
+// 案件の画像：一覧のカードに出て、案件を見分けやすくする
+function ProjectImage({ project, onSaved, save }: { project: Project; onSaved: () => void; save: (patch: Partial<Project>, label: string, before: unknown, after: unknown) => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  const urls = useImageUrls([project.image_path])
+  const url = project.image_path ? urls.get(project.image_path) : undefined
+  const pick = async (f: File | undefined | null) => {
+    if (!f) return
+    setBusy(true)
+    const r = await uploadProjectImage(project.id, f)
+    if (r.error || !r.path) { setBusy(false); alert(r.error ?? '保存できませんでした'); return }
+    await save({ image_path: r.path }, '案件の画像', project.image_path ?? '', r.path)
+    setBusy(false); onSaved()
+  }
+  return (
+    <div>
+      <div className="text-[12px] text-slate-500 mb-1">案件の画像<span className="text-slate-400">（一覧のカードに出ます）</span></div>
+      <div className="relative aspect-[4/3] rounded-lg border border-dashed border-slate-300 bg-slate-50 overflow-hidden flex items-center justify-center">
+        {url
+          // eslint-disable-next-line @next/next/no-img-element
+          ? <img src={url} alt="案件の画像" className="w-full h-full object-cover" />
+          : <span className="text-[12px] text-slate-400 px-3 text-center">{project.image_path ? '読み込み中…' : '画像は、まだありません'}</span>}
+      </div>
+      <div className="flex items-center gap-3 mt-1.5 text-[12.5px]">
+        <label className={`text-blue-600 hover:underline cursor-pointer ${busy ? 'opacity-40 pointer-events-none' : ''}`}>
+          {busy ? '保存中…' : project.image_path ? '画像を変える' : '画像を選ぶ'}
+          <input type="file" accept="image/*" className="hidden" onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
+        </label>
+        {project.image_path && !busy && <button onClick={() => { if (confirm('この案件の画像を外しますか？')) save({ image_path: null }, '案件の画像', project.image_path, '').then(onSaved) }} className="text-slate-400 hover:text-rose-600">外す</button>}
       </div>
     </div>
   )
