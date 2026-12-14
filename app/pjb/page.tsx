@@ -110,7 +110,7 @@ function PlaceNames({ sub, address }: { sub?: string; address?: string }) {
   if (!sub && !address) return null
   return (
     <div className="mt-1 leading-snug">
-      {sub && <div className="text-[13px] text-slate-600 truncate">{sub}</div>}
+      {sub && <div className="text-[13px] text-slate-600 break-words">{sub}</div>}
       {address && (
         <div className="flex items-start gap-1.5 text-[12px] text-slate-500">
           <span className="break-words select-text cursor-text min-w-0" onClick={e => { e.preventDefault(); e.stopPropagation() }}>{address}</span>
@@ -409,21 +409,21 @@ function ProjectCard({ data, onDelete }: { data: ProjectCardData; onDelete?: (t:
   return (
     <Link href={`/pjb/${project.id}`} draggable={false} onClick={e => { if (window.getSelection()?.toString()) e.preventDefault() }} style={{ '--pjb-accent': bizColor(data.business) } as React.CSSProperties} className={`pjb-card group block rounded-xl border bg-white p-4 ${tone}`}>
       <CardImage projectId={project.id} path={project.image_path} />
-      <div className="flex items-start justify-between gap-2 mb-3">
+      <div className="mb-3">
         <div className="min-w-0">
-          <div className="text-[15px] font-semibold text-slate-900 truncate">{names.title}</div>
+          <div className="text-[15px] font-semibold text-slate-900 break-words">{names.title}</div>
           <PlaceNames sub={names.sub} address={names.address} />
           <span className={`inline-block mt-1 text-[12px] px-2 py-0.5 rounded-full border font-medium ${STATUS_PILL[project.status]}`}>
             {project.status}
           </span>
-          <span className="inline-block mt-1 ml-1.5 text-[12px] px-2 py-0.5 rounded-full border border-slate-200 bg-white text-slate-600">
+          <span className="inline-block mt-1 ml-1.5 text-[12px] px-2 py-0.5 rounded-full border border-slate-200 bg-white text-slate-600 whitespace-nowrap">
             {data.business}
           </span>
           {project.status !== '未着手' && fiscalYearOf(project.sales_month) === currentFiscal().year && (
-            <span className="inline-block mt-1 ml-1.5 text-[12px] px-2 py-0.5 rounded-full border border-emerald-300 bg-white text-emerald-700 font-medium">今期売上</span>
+            <span className="inline-block mt-1 ml-1.5 text-[12px] px-2 py-0.5 rounded-full border border-emerald-300 bg-white text-emerald-700 font-medium whitespace-nowrap">今期売上</span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 mt-2">
           {onDelete && <DeleteChip onClick={() => onDelete({ id: project.id, name: project.name })} />}
           {gapStatus === 'ok' && <Badge tone="good">予実1%以内</Badge>}
           {(gapStatus === 'over' || gapStatus === 'under') && <Badge tone={gapStatus === 'over' ? 'danger' : 'warning'}>予実1%超</Badge>}
@@ -473,15 +473,15 @@ function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete
   return (
     <div style={{ '--pjb-accent': bizColor(first.business) } as React.CSSProperties} className={`pjb-card group rounded-xl border bg-white p-4 ${over ? 'border-rose-300' : 'border-slate-200'}`}>
       <CardImage projectId={(members.find(c => c.project.image_path) ?? first).project.id} path={members.find(c => c.project.image_path)?.project.image_path} />
-      <div className="flex items-start justify-between gap-2 mb-3">
+      <div className="mb-3">
         <div className="min-w-0">
-          <Link href={`/pjb/${first.project.id}/all`} className="block text-[15px] font-semibold text-slate-900 truncate hover:underline">{names.title}</Link>
+          <Link href={`/pjb/${first.project.id}/all`} className="block text-[15px] font-semibold text-slate-900 break-words hover:underline">{names.title}</Link>
           <PlaceNames sub={names.sub} address={names.address} />
-          <span className="inline-block mt-1 text-[12px] px-2 py-0.5 rounded-full border border-slate-200 bg-white text-slate-600">{first.business}</span>
+          <span className="inline-block mt-1 text-[12px] px-2 py-0.5 rounded-full border border-slate-200 bg-white text-slate-600 whitespace-nowrap">{first.business}</span>
           <span className="inline-block mt-1 ml-1.5 text-[12px] px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-600">{members.length}期</span>
           <Link href={`/pjb/${first.project.id}/all`} className="inline-block mt-1 ml-1.5 text-[12px] text-blue-700 hover:underline">全期のダッシュボード ›</Link>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 mt-2">
           {over && <Badge tone="danger">超過</Badge>}
           {alerts > 0 && <Badge tone="info">要対応 {alerts}件</Badge>}
         </div>
