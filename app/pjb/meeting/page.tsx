@@ -267,7 +267,9 @@ export default function MeetingPage() {
     return () => { window.removeEventListener('mousedown', onDown, true); window.removeEventListener('click', onClick, true); window.removeEventListener('keydown', onKey) }
   }, [drawerOpen])
 
-  const COLS = 9
+  // 主要リスクの並び：ペンディングは後ろ、そのほかは重要度（S→A→B→C→未評価）の順
+  const riskOrder = (x: { kind: string; severity?: string | null }) => (isPendingKind(x.kind) ? 10 : 0) + (({ S: 0, A: 1, B: 2, C: 3 } as Record<string, number>)[x.severity ?? ''] ?? 4)
+  const COLS = 6
   const renderRow = (r: Row, inGroup: boolean) => {
     const { p, last, fresh, open, level, rc, pc, baseline, diff, budget, nextAction } = r
     const allRisks = risksBy.get(p.id) ?? []
@@ -295,30 +297,31 @@ export default function MeetingPage() {
                 <div className="flex gap-0.5">
                   {PHASES.map((ph, i) => <span key={ph} title={ph} className={`h-2.5 flex-1 rounded-sm ${done ? 'bg-emerald-500' : i < pi ? 'bg-sky-300' : i === pi ? 'bg-sky-600' : 'bg-slate-200'}`} />)}
                 </div>
-                <div className="text-[12.5px] text-slate-800 mt-1 font-medium whitespace-nowrap">
+                <div className="text-[12.5px] text-slate-800 mt-1 font-medium whitespace-nowrap" title={auto ? `スケジュール「${auto.scheduleName}」${auto.viaOnly ? '（確定の印はなく、版が1つだけのため）' : '（確定）'}から自動` : undefined}>
                   {PHASES[pi]}
-                  {auto && <span className="ml-1.5 text-[11px] font-normal text-sky-700" title={`スケジュール「${auto.scheduleName}」${auto.viaOnly ? '（確定の印はなく、版が1つだけのため）' : '（確定）'}から自動`}>自動</span>}
                   {differs && <span className="ml-1.5 text-[11px] font-normal text-amber-700" title={`最新の更新では「${last!.phase}」と入力されています`}>更新と違う</span>}
                 </div>
               </>
             )}
           </td>
-          <td className="px-3 py-2.5 tabular-nums text-slate-600 whitespace-nowrap">{baseline ? fmtYmdJa(baseline) : ''}</td>
           <td className="px-3 py-2.5 tabular-nums whitespace-nowrap">
             {open && (
               <>
-                <div className="text-slate-800">{open.approx ? '約' : ''}{fmtYmdJa(open.date)}</div>
+                <div className="text-slate-900 font-medium">{open.approx ? '約' : ''}{fmtYmdJa(open.date)}</div>
                 <div className={`text-[12px] ${days !== null && days >= 0 && days <= 30 ? 'text-rose-600' : 'text-slate-400'}`}>{days === null ? '' : days < 0 ? `${-days}日経過` : days === 0 ? '本日' : `あと${days}日`}</div>
               </>
             )}
-          </td>
-          <td className="px-3 py-2.5 tabular-nums whitespace-nowrap">
-            {diff !== null && (diff > 0 ? <span className="text-rose-600 font-medium">+{diff}日</span> : diff < 0 ? <span className="text-slate-500">−{-diff}日</span> : <span className="text-slate-300">±0</span>)}
+            {baseline && (
+              <div className="text-[11.5px] text-slate-400 mt-0.5">
+                当初 {fmtYmdJa(baseline)}
+                {diff !== null && diff !== 0 && <span className={`ml-1 ${diff > 0 ? 'text-rose-600 font-medium' : 'text-slate-500'}`}>{diff > 0 ? `+${diff}` : `−${-diff}`}日</span>}
+              </div>
+            )}
           </td>
           <td className="px-3 py-2.5 tabular-nums whitespace-nowrap">
             {budget.gap !== null && budget.gapRate !== null && (
               Math.abs(budget.gapRate) <= 0.01
-                ? <div className="text-slate-400 text-[12px]">総予算 ±1%以内</div>
+                ? null
                 : <div className={budget.gapRate > 0 ? 'text-rose-600 font-medium' : 'text-slate-500'} title="実行費用 − PJ総予算（プラス＝総予算より上振れ）">総予算 {signedK(budget.gap)}</div>
             )}
             {budget.margin !== null && (
@@ -328,26 +331,34 @@ export default function MeetingPage() {
             )}
           </td>
           <td className="px-3 py-2.5">
-            {/* 開いているリスクを、全部・1件ずつ・全文で出す（切らない。押すとそのリスクの詳細） */}
+            {/* 開いているリスクを、全部・1件ずつ・全文で出す。重要なものを上に、ペンディングは下に */}
             {allRisks.length > 0 && (
-              <div className="grid gap-1.5 min-w-[280px] max-w-[440px]">
-                {allRisks.map(x => (
-                  <div key={x.id} onClick={e => { e.stopPropagation(); openRiskDrawer(x.id) }} className="flex items-start gap-1.5 hover:underline cursor-pointer leading-snug" title="押すと、このリスクの詳細を開きます">
-                    {x.severity && <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] font-semibold ${SEV_CLS[x.severity] ?? ''}`}>{x.severity}</span>}
-                    <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] ${kindCls(x.kind)}`}>{isPendingKind(x.kind) ? 'ペンディング' : riskKindLabel(x.kind) === 'リスク（区分未選択）' ? 'リスク' : x.kind}</span>
-                    <span className="text-slate-800 whitespace-pre-wrap break-words">{x.title}</span>
-                  </div>
-                ))}
+              <div className="grid gap-2 max-w-[400px]">
+                {[...allRisks].sort((a, b) => riskOrder(a) - riskOrder(b)).map(x => {
+                  const pending = isPendingKind(x.kind)
+                  const kindText = pending ? 'ペンディング' : x.kind && riskKindLabel(x.kind) !== 'リスク（区分未選択）' && x.kind !== 'リスク' ? x.kind : ''
+                  return (
+                    <div key={x.id} onClick={e => { e.stopPropagation(); openRiskDrawer(x.id) }} className={`flex items-start gap-1.5 hover:underline cursor-pointer leading-snug ${pending ? 'text-slate-500' : 'text-slate-800'}`} title="押すと、このリスクの詳細を開きます">
+                      {x.severity ? <span className={`shrink-0 w-5 text-center py-0.5 rounded border text-[11px] font-semibold ${SEV_CLS[x.severity] ?? ''}`}>{x.severity}</span> : <span className="shrink-0 w-5" />}
+                      <span className="whitespace-pre-wrap break-words">
+                        {kindText && <span className={`mr-1.5 text-[11px] font-medium ${pending ? 'text-violet-600' : 'text-orange-700'}`}>{kindText}</span>}
+                        {x.title}
+                      </span>
+                    </div>
+                  )
+                })}
               </div>
             )}
           </td>
-          <td className="px-3 py-2.5 text-slate-700"><div className="min-w-[200px] max-w-[320px] whitespace-pre-wrap break-words leading-snug">{nextAction}</div></td>
           <td className="px-3 py-2.5 text-slate-700">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {last && <span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${HEALTH_CLS[last.health] ?? ''}`}>{last.health}</span>}
-              {freshLabel && <span className={`text-[11.5px] whitespace-nowrap ${fresh === 'fresh' ? 'text-emerald-700' : 'text-rose-600'}`}>{freshLabel}</span>}
+            <div className="min-w-[240px] max-w-[340px]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {last && <span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${HEALTH_CLS[last.health] ?? ''}`}>{last.health}</span>}
+                {freshLabel && <span className={`text-[11.5px] whitespace-nowrap ${fresh === 'fresh' ? 'text-emerald-700' : 'text-rose-600'}`}>{freshLabel}</span>}
+              </div>
+              {nextAction && <div className="mt-1.5 text-slate-900 whitespace-pre-wrap break-words leading-snug"><span className="mr-1 text-[11.5px] text-slate-400">次</span>{nextAction}</div>}
+              {last?.body && <div className="mt-1 text-[12px] text-slate-500 leading-snug line-clamp-2" title={last.body}>{last.body}</div>}
             </div>
-            {last?.body && <div className="truncate max-w-[200px] text-[12px] text-slate-500 mt-0.5" title={last.body}>{last.body}</div>}
           </td>
         </tr>
         {myRisks.length > 0 && (
@@ -460,7 +471,7 @@ export default function MeetingPage() {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-          <table className="w-full text-[13px] min-w-[1400px]">
+          <table className="w-full text-[13px] min-w-[1180px]">
             <thead>
               <tr className="text-left text-slate-500 bg-slate-50 border-b border-slate-200">
                 <th className="border-l-4 border-l-transparent pl-3 pr-3 py-2.5 font-medium w-[230px]">案件</th>
@@ -468,13 +479,10 @@ export default function MeetingPage() {
                   <div>進行</div>
                   <div className="flex gap-0.5 text-[10px] font-normal text-slate-400 mt-0.5">{PHASE_SHORT.map(s => <span key={s} className="flex-1 text-center">{s}</span>)}</div>
                 </th>
-                <th className="px-3 py-2.5 font-medium w-[100px]">当初OPEN</th>
-                <th className="px-3 py-2.5 font-medium w-[120px]">最新OPEN見込み</th>
-                <th className="px-3 py-2.5 font-medium w-[72px]">差異</th>
-                <th className="px-3 py-2.5 font-medium w-[190px]">予算</th>
-                <th className="px-3 py-2.5 font-medium">主要リスク</th>
-                <th className="px-3 py-2.5 font-medium">ネクストアクション</th>
-                <th className="px-3 py-2.5 font-medium w-[220px]">状態・ひと言</th>
+                <th className="px-3 py-2.5 font-medium w-[150px]">OPEN（見込み）</th>
+                <th className="px-3 py-2.5 font-medium w-[170px]">予算</th>
+                <th className="px-3 py-2.5 font-medium w-[380px]">主要リスク</th>
+                <th className="px-3 py-2.5 font-medium">状態・次の一手</th>
               </tr>
             </thead>
             <tbody>
