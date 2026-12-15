@@ -17,6 +17,12 @@ const sum = (a: number[]) => a.reduce((s, x) => s + x, 0)
 const cumulative = (a: number[]) => a.reduce<number[]>((acc, x) => [...acc, (acc[acc.length - 1] || 0) + x], [])
 const k = (v: number) => Math.round(v / 1000).toLocaleString('ja-JP')
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1)
+// 計画の行は、薄い灰色の背景と灰色の文字。実績/見込の行は、太字の黒。ラベルにも小さな札を付けて区別する
+const PLAN_ROW = 'bg-slate-50 text-slate-500'
+const ACT_ROW = 'font-semibold text-slate-900'
+function Tag({ plan }: { plan: boolean }) {
+  return <span className={`inline-block text-[10.5px] leading-none px-1.5 py-1 rounded mr-1.5 align-middle ${plan ? 'bg-slate-200 text-slate-600 font-medium' : 'bg-blue-100 text-blue-800 font-semibold'}`}>{plan ? '計画' : '実績/見込'}</span>
+}
 const pct = (a: number, b: number) => (b ? formatPercent(a / b, 1) : '—')
 const rateOf = (p: number, s: number) => (s ? p / s : null)
 const ptDiff = (a: number | null, b: number | null) => (a === null || b === null ? '—' : `${a - b >= 0 ? '+' : '-'}${Math.abs((a - b) * 100).toFixed(1)}pt`)
@@ -162,34 +168,34 @@ export default function FyPage() {
               <table className="w-full text-[13px] tabular-nums min-w-[760px]">
                 <thead>
                   <tr className="text-slate-500">
-                    <th className="text-left font-medium py-1.5 pr-2 w-32"></th>
+                    <th className="text-left font-medium py-1.5 pr-2 w-44"></th>
                     {FY_MONTH_LABELS.map(l => <th key={l} className="text-right font-medium px-1.5">{l}</th>)}
                     <th className="text-right font-medium pl-2">合計</th>
                   </tr>
                 </thead>
                 <tbody>
                   {([
-                    ['売上計画', 'planS'], ['売上 実績/見込', 'sales'], ['原価計画', 'planC'], ['原価 実績/見込', 'cost'],
-                    ['利益計画', 'planP'], ['利益 実績/見込', 'profit'],
-                  ] as const).map(([label, key]) => (
-                    <tr key={key} className="border-t border-slate-100">
-                      <td className="py-1.5 pr-2 text-slate-700">{label}</td>
+                    ['売上', 'planS', true, true], ['売上', 'sales', false, false], ['原価', 'planC', true, true], ['原価', 'cost', false, false],
+                    ['利益', 'planP', true, true], ['利益', 'profit', false, false],
+                  ] as const).map(([label, key, plan, top]) => (
+                    <tr key={key} className={`${top ? 'border-t-2 border-slate-200' : 'border-t border-slate-100'} ${plan ? PLAN_ROW : ACT_ROW}`}>
+                      <td className="py-1.5 pr-2 pl-1.5 whitespace-nowrap"><Tag plan={plan} /><span className={plan ? '' : 'text-slate-900'}>{label}</span></td>
                       {all.map((r, i) => <td key={i} className="text-right px-1.5">{k(r[key])}</td>)}
-                      <td className="text-right pl-2 font-semibold">{k(tot(key))}</td>
+                      <td className="text-right pl-2 pr-1.5">{k(tot(key))}</td>
                     </tr>
                   ))}
-                  {([['利益率 計画', 'planP', 'planS'], ['利益率 実績/見込', 'profit', 'sales']] as const).map(([label, a, b]) => (
-                    <tr key={label} className="border-t border-slate-100">
-                      <td className="py-1.5 pr-2 text-slate-700">{label}</td>
+                  {([['利益率', 'planP', 'planS', true], ['利益率', 'profit', 'sales', false]] as const).map(([label, a, b, plan]) => (
+                    <tr key={a} className={`${plan ? 'border-t-2 border-slate-200' : 'border-t border-slate-100'} ${plan ? PLAN_ROW : ACT_ROW}`}>
+                      <td className="py-1.5 pr-2 pl-1.5 whitespace-nowrap"><Tag plan={plan} />{label}</td>
                       {all.map((r, i) => <td key={i} className="text-right px-1.5">{formatPercent(rateOf(r[a], r[b]), 1)}</td>)}
-                      <td className="text-right pl-2 font-semibold">{formatPercent(rateOf(tot(a), tot(b)), 1)}</td>
+                      <td className="text-right pl-2 pr-1.5">{formatPercent(rateOf(tot(a), tot(b)), 1)}</td>
                     </tr>
                   ))}
                   {([['売上 計画差', 'sales', 'planS', false], ['原価 計画差', 'cost', 'planC', true], ['利益 計画差', 'profit', 'planP', false]] as const).map(([label, a, b, costLike]) => (
-                    <tr key={label} className="border-t border-slate-100">
-                      <td className="py-1.5 pr-2 text-slate-700">{label}</td>
+                    <tr key={label} className={`${label.startsWith('売上') ? 'border-t-2 border-slate-200' : 'border-t border-slate-100'}`}>
+                      <td className="py-1.5 pr-2 pl-1.5 text-slate-700">{label}</td>
                       {all.map((r, i) => <td key={i} className={`text-right px-1.5 ${diffCls(r[a] - r[b], costLike)}`}>{k(r[a] - r[b])}</td>)}
-                      <td className={`text-right pl-2 font-semibold ${diffCls(tot(a) - tot(b), costLike)}`}>{k(tot(a) - tot(b))}</td>
+                      <td className={`text-right pl-2 pr-1.5 font-semibold ${diffCls(tot(a) - tot(b), costLike)}`}>{k(tot(a) - tot(b))}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -201,7 +207,7 @@ export default function FyPage() {
               <table className="w-full text-[13px] tabular-nums min-w-[760px]">
                 <thead>
                   <tr className="text-slate-500">
-                    <th className="text-left font-medium py-1.5 pr-2 w-36"></th>
+                    <th className="text-left font-medium py-1.5 pr-2 w-44"></th>
                     {FY_MONTH_LABELS.map(l => <th key={l} className="text-right font-medium px-1.5">{l}</th>)}
                   </tr>
                 </thead>
@@ -211,10 +217,10 @@ export default function FyPage() {
                   const cp = cumulative(all.map(r => r[pk])), ca = cumulative(all.map(r => r[ak]))
                   return (
                     <tbody key={name} className="border-t-2 border-slate-200">
-                      <tr><td className="py-1.5 pr-2 text-slate-700">累計{name}計画</td>{cp.map((v, i) => <td key={i} className="text-right px-1.5">{k(v)}</td>)}</tr>
-                      <tr><td className="py-1.5 pr-2 text-slate-900 font-semibold">累計{name}見込</td>{ca.map((v, i) => <td key={i} className="text-right px-1.5 font-semibold">{k(v)}</td>)}</tr>
-                      <tr><td className="py-1.5 pr-2 text-slate-700">計画差異</td>{ca.map((v, i) => <td key={i} className={`text-right px-1.5 ${diffCls(v - cp[i], costLike)}`}>{k(v - cp[i])}</td>)}</tr>
-                      <tr><td className="py-1.5 pr-2 text-slate-700">累計{name}達成率</td>{ca.map((v, i) => <td key={i} className="text-right px-1.5">{pct(v, cp[i])}</td>)}</tr>
+                      <tr className={PLAN_ROW}><td className="py-1.5 pr-2 pl-1.5 whitespace-nowrap"><Tag plan />累計{name}</td>{cp.map((v, i) => <td key={i} className="text-right px-1.5">{k(v)}</td>)}</tr>
+                      <tr className={ACT_ROW}><td className="py-1.5 pr-2 pl-1.5 whitespace-nowrap"><Tag plan={false} />累計{name}</td>{ca.map((v, i) => <td key={i} className="text-right px-1.5">{k(v)}</td>)}</tr>
+                      <tr><td className="py-1.5 pr-2 pl-1.5 text-slate-700">計画差異</td>{ca.map((v, i) => <td key={i} className={`text-right px-1.5 ${diffCls(v - cp[i], costLike)}`}>{k(v - cp[i])}</td>)}</tr>
+                      <tr><td className="py-1.5 pr-2 pl-1.5 text-slate-700">累計{name}達成率</td>{ca.map((v, i) => <td key={i} className="text-right px-1.5">{pct(v, cp[i])}</td>)}</tr>
                     </tbody>
                   )
                 })}
@@ -223,8 +229,8 @@ export default function FyPage() {
                   const cS = cumulative(all.map(r => r.sales)), cP = cumulative(all.map(r => r.profit))
                   return (
                     <tbody className="border-t-2 border-slate-200">
-                      <tr><td className="py-1.5 pr-2 text-slate-700">累計利益率 計画</td>{cPP.map((v, i) => <td key={i} className="text-right px-1.5">{formatPercent(rateOf(v, cPS[i]), 1)}</td>)}</tr>
-                      <tr><td className="py-1.5 pr-2 text-slate-900 font-semibold">累計利益率 見込</td>{cP.map((v, i) => <td key={i} className="text-right px-1.5 font-semibold">{formatPercent(rateOf(v, cS[i]), 1)}</td>)}</tr>
+                      <tr className={PLAN_ROW}><td className="py-1.5 pr-2 pl-1.5 whitespace-nowrap"><Tag plan />累計利益率</td>{cPP.map((v, i) => <td key={i} className="text-right px-1.5">{formatPercent(rateOf(v, cPS[i]), 1)}</td>)}</tr>
+                      <tr className={ACT_ROW}><td className="py-1.5 pr-2 pl-1.5 whitespace-nowrap"><Tag plan={false} />累計利益率</td>{cP.map((v, i) => <td key={i} className="text-right px-1.5">{formatPercent(rateOf(v, cS[i]), 1)}</td>)}</tr>
                     </tbody>
                   )
                 })()}
@@ -249,21 +255,21 @@ export default function FyPage() {
                         <div className={`h-full ${bar >= 1 ? 'bg-emerald-600' : 'bg-emerald-400'}`} style={{ width: `${Math.min(bar, 1) * 100}%` }} />
                       </div>
                       <table className="w-full text-[12.5px] tabular-nums">
-                        <thead><tr className="text-slate-500"><th className="w-10"></th>{['計画値', '実績値', '差額', '達成度'].map(h => <th key={h} className="text-right font-medium">{h}</th>)}</tr></thead>
+                        <thead><tr className="text-slate-500"><th className="w-10"></th>{['計画値', '実績値', '差額', '達成度'].map(h => <th key={h} className={`text-right font-medium ${h === '計画値' ? 'bg-slate-100 text-slate-500' : h === '実績値' ? 'bg-blue-50 text-blue-800 font-semibold' : ''}`}>{h}</th>)}</tr></thead>
                         <tbody>
                           {([['売上', pS, aS, false], ['原価', pC, aC, true], ['利益', pP, aP, false]] as const).map(([label, pv, av, costLike]) => (
                             <tr key={label} className="border-t border-slate-100">
                               <td className="py-1 text-slate-700">{label}</td>
-                              <td className="text-right">{k(pv)}</td>
-                              <td className="text-right">{k(av)}</td>
+                              <td className="text-right text-slate-500">{k(pv)}</td>
+                              <td className="text-right font-semibold text-slate-900">{k(av)}</td>
                               <td className={`text-right ${diffCls(av - pv, costLike)}`}>{k(av - pv)}</td>
                               <td className="text-right">{pct(av, pv)}</td>
                             </tr>
                           ))}
                           <tr className="border-t border-slate-100">
                             <td className="py-1 text-slate-700">利益率</td>
-                            <td className="text-right">{formatPercent(rp, 1)}</td>
-                            <td className="text-right">{formatPercent(ra, 1)}</td>
+                            <td className="text-right text-slate-500">{formatPercent(rp, 1)}</td>
+                            <td className="text-right font-semibold text-slate-900">{formatPercent(ra, 1)}</td>
                             <td className="text-right text-slate-600">{ptDiff(ra, rp)}</td>
                             <td></td>
                           </tr>
@@ -426,8 +432,8 @@ function SummaryTable({ title, unitNote, heads, rows, empty }: { title: string; 
           <thead>
             <tr className="text-slate-500">
               <th className="w-20"></th>
-              <th className="text-right font-medium">{heads[0]}</th>
-              <th className="text-right font-medium">{heads[1]}</th>
+              <th className="text-right font-medium bg-slate-100 text-slate-500 px-1.5">{heads[0]}</th>
+              <th className="text-right font-semibold bg-blue-50 text-blue-800 px-1.5">{heads[1]}</th>
               <th className="text-right font-medium">計画差異</th>
               <th className="text-right font-medium">進捗率</th>
             </tr>
@@ -439,8 +445,8 @@ function SummaryTable({ title, unitNote, heads, rows, empty }: { title: string; 
                 return (
                   <tr key={r.label} className="border-t border-slate-100">
                     <td className="py-1.5 text-slate-700">{r.label}</td>
-                    <td className="text-right">{formatPercent(rp, 1)}</td>
-                    <td className="text-right font-semibold">{formatPercent(ra, 1)}</td>
+                    <td className="text-right text-slate-500 px-1.5">{formatPercent(rp, 1)}</td>
+                    <td className="text-right font-semibold px-1.5">{formatPercent(ra, 1)}</td>
                     <td className="text-right text-slate-600">{ptDiff(ra, rp)}</td>
                     <td></td>
                   </tr>
@@ -449,8 +455,8 @@ function SummaryTable({ title, unitNote, heads, rows, empty }: { title: string; 
               return (
                 <tr key={r.label} className="border-t border-slate-100">
                   <td className="py-1.5 text-slate-700">{r.label}</td>
-                  <td className="text-right">{k(r.plan)}</td>
-                  <td className="text-right font-semibold">{k(r.act)}</td>
+                  <td className="text-right text-slate-500 px-1.5">{k(r.plan)}</td>
+                  <td className="text-right font-semibold px-1.5">{k(r.act)}</td>
                   <td className={`text-right ${diffCls(r.act - r.plan, r.costLike)}`}>{k(r.act - r.plan)}</td>
                   <td className="text-right">{pct(r.act, r.plan)}</td>
                 </tr>
