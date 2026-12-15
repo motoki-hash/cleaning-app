@@ -13,6 +13,8 @@ export type ProjectCardData = {
   totalBudget: number        // PJ総予算（手入力）
   executionBudget: number    // 実行費用（自動）
   budgetGap: number          // 総予算 − 実行費用
+  pmProfitTarget: number     // PM利益の目標（売上項目「BNS利益」）
+  pmProfit: number           // PM利益の実行（BNS粗利益 − 社内設計デザイン利益）
   landingForecast: number
   remaining: number
   consumptionRate: number
@@ -73,6 +75,8 @@ export function useProjectCards(enabled: boolean) {
         totalBudget: totals.totalBudget,
         executionBudget: totals.executionBudget,
         budgetGap: totals.budgetGap,
+        pmProfitTarget: totals.pmProfitTarget,
+        pmProfit: totals.pmProfit,
         landingForecast: totals.landingForecast,
         remaining: totals.remaining,
         consumptionRate: totals.consumptionRate,

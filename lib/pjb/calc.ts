@@ -120,6 +120,8 @@ export type ProjectTotals = {
   grossMargin: number
   targetProfit: number
   profitGap: number
+  pmProfitTarget: number     // PM利益の目標（売上項目「BNS利益」の金額）。案件進捗シートの「利益目標」
+  pmProfit: number           // PM利益の実行 = BNS粗利益 − 社内設計デザイン利益。案件進捗シートの「PM利益」
 }
 
 export function summarizeProject(
@@ -158,6 +160,12 @@ export function summarizeProject(
   const remaining = totalBudget > 0 ? totalBudget - executionBudget : 0
   const consumptionRate = totalBudget > 0 ? executionBudget / totalBudget : 0
 
+  // PM利益管理（案件進捗シートのKPI）。社内設計デザイン利益 = 設計デザインの売上（社内＋社外）− 社外設計デザインの原価
+  const designOutsideCost = bnsCostSummaries.filter(c => c.category.name === '設計デザイン費用(社外)').reduce((t, c) => t + c.landingForecast, 0)
+  const inHouseDesignProfit = bnsSalesOf('設計デザイン費用(社内)') + bnsSalesOf('設計デザイン費用(社外)') - designOutsideCost
+  const pmProfitTarget = bnsProfitItem
+  const pmProfit = bnsGrossProfit - inHouseDesignProfit
+
   return {
     totalBudget,
     executionBudget,
@@ -174,6 +182,8 @@ export function summarizeProject(
     grossMargin,
     targetProfit: project.target_profit,
     profitGap: bnsGrossProfit - project.target_profit,
+    pmProfitTarget,
+    pmProfit,
   }
 }
 

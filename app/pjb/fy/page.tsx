@@ -122,10 +122,14 @@ export default function FyPage() {
     budget: c.totalBudget, exec: c.executionBudget, gap: c.budgetGap,
     rate: c.totalBudget > 0 ? c.budgetGap / c.totalBudget : null,
     excluded: BUDGET_KPI_EXCLUDE.test(`${c.project.name} ${displayPeriodName(c.project)}`),
+    pmTarget: c.pmProfitTarget, pmActual: c.pmProfit,
   }))
   const kpiCounted = kpiRows.filter(r => r.status === '完了' && !r.excluded && r.rate !== null)
   const kpiAvg = kpiCounted.length ? sum(kpiCounted.map(r => r.rate as number)) / kpiCounted.length : null
   const kpiWithin = kpiCounted.filter(r => Math.abs(r.rate as number) <= BUDGET_KPI_RATE).length
+  // PM利益管理（案件進捗シートと同じ）：illi案件の、PM利益の「目標」と「実行」の合計。完了・進行中の両方を入れる（HAKUは除く）
+  const pmRows = kpiRows.filter(r => !r.excluded)
+  const pmTarget = sum(pmRows.map(r => r.pmTarget)), pmActual = sum(pmRows.map(r => r.pmActual)), pmDiff = pmActual - pmTarget
   const kpiNoBudget = kpiRows.filter(r => r.status === '完了' && !r.excluded && r.rate === null).length
 
   // 月別の数字をタップしたときの、案件ごとの内訳（集計と同じ条件：未着手を除き、売上計上月がその月の案件）
@@ -185,10 +189,12 @@ export default function FyPage() {
                 empty={upTo === 0 ? 'この年度は、まだ始まっていません。' : undefined}
               />
             </div>
-            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
               <Tile label="予実管理（完了した案件・目標 ±1%以内）" value={kpiAvg === null ? '—' : formatPercent(kpiAvg, 2)}
                 sub={kpiAvg === null ? 'illi案件で、総予算が入った完了案件がありません' : `対象 ${kpiCounted.length}件（HAKU除く）／うち1%以内 ${kpiWithin}件${kpiNoBudget ? `／総予算なし ${kpiNoBudget}件` : ''}`}
                 tone={kpiAvg === null ? undefined : Math.abs(kpiAvg) <= BUDGET_KPI_RATE ? 'good' : 'bad'} />
+              <Tile label="PM利益管理（目標との差・千円）" value={`${pmDiff < 0 ? '-' : '+'}${k(Math.abs(pmDiff))}`}
+                sub={`目標 ${k(pmTarget)}／実行 ${k(pmActual)}（illi・HAKU除く）`} tone={Math.round(pmDiff / 1000) < 0 ? 'bad' : 'good'} />
               <Tile label="今期売上の案件（期ごとに数えた件数）" value={`${thisFy.length}件`}
                 sub={`本件（期をまとめた案件）${new Set(thisFy.map(c => c.project.group_id || c.project.id)).size}件／うち完了 ${thisFy.filter(c => c.project.status === '完了').length}件`} />
               <Tile label="売上計上月が未設定" value={`${cards.filter(c => !c.project.sales_month && c.project.status === '進行中').length}件`} sub="進行中の案件のうち" />
@@ -363,6 +369,43 @@ export default function FyPage() {
                         </tr>
                       )
                     })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 overflow-x-auto">
+              <SectionTitle>PM利益管理の内訳（illi案件・千円）</SectionTitle>
+              <p className="text-[12px] text-slate-500 mb-2">
+                目標＝売上項目「BNS利益」の金額。実行＝BNS粗利益 − 社内設計デザイン利益（設計デザインの売上 − 社外設計デザインの原価）。差額＝実行 − 目標。完了と進行中の合計で、HAKUは対象外です。
+              </p>
+              {pmRows.length === 0 ? <div className="text-[13px] text-slate-500 py-2">この年度に、illi案件がありません。</div> : (
+                <table className="w-full text-[13px] tabular-nums min-w-[560px]">
+                  <thead>
+                    <tr className="text-slate-500">
+                      <th className="text-left font-medium py-1.5">案件</th>
+                      <th className="text-left font-medium">状態</th>
+                      <th className="text-right font-medium bg-slate-100 px-1.5">目標</th>
+                      <th className="text-right font-semibold bg-blue-50 text-blue-800 px-1.5">実行</th>
+                      <th className="text-right font-medium">差額</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...pmRows].sort((a, b) => a.name.localeCompare(b.name)).map(r => (
+                      <tr key={r.id} className="border-t border-slate-100">
+                        <td className="py-1.5 pr-2"><a href={`/pjb/${r.id}`} className="hover:underline">{r.name}</a></td>
+                        <td className="text-slate-500">{r.status}</td>
+                        <td className="text-right text-slate-500 px-1.5">{k(r.pmTarget)}</td>
+                        <td className="text-right font-semibold px-1.5">{k(r.pmActual)}</td>
+                        <td className={`text-right ${diffCls(r.pmActual - r.pmTarget)}`}>{k(r.pmActual - r.pmTarget)}</td>
+                      </tr>
+                    ))}
+                    <tr className="border-t-2 border-slate-200 font-semibold">
+                      <td className="py-1.5">合計</td><td></td>
+                      <td className="text-right px-1.5">{k(pmTarget)}</td>
+                      <td className="text-right px-1.5">{k(pmActual)}</td>
+                      <td className={`text-right ${diffCls(pmDiff)}`}>{k(pmDiff)}</td>
+                    </tr>
                   </tbody>
                 </table>
               )}
