@@ -361,7 +361,8 @@ function Chart({ rows, solidTo }: { rows: { planS: number; planP: number; sales:
   ]
   const W = 960, H = 330, L = 76, R = 28, T = 26, B = 30, GAP = 22
   const { top, ticks } = niceScale(Math.max(...lines.flatMap(l => l.data)))
-  const x = (i: number) => L + (i * (W - L - R)) / 11
+  const X0 = L + 44   // 1か月目の位置。左の見出し（売上計画差など）と数字が重ならないよう、左を空ける
+  const x = (i: number) => X0 + (i * (W - X0 - R)) / 11
   const y = (v: number) => T + (1 - v / top) * (H - T - B)
   const gapS = cumulative(rows.map(r => r.sales - r.planS))
   const gapP = cumulative(rows.map(r => r.profit - r.planP))
