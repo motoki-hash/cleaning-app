@@ -38,6 +38,8 @@ const GapChip = ({ id }: { id: string }) => {
 // 案件の画像（保存場所 → 表示用URL）を、一覧でまとめて作って、カードに配る
 const ImgCtx = createContext<Map<string, string>>(new Map())
 const ReloadCtx = createContext<() => void>(() => {})
+// 貼り付けを受け取るカードは、いつも1枚だけ（カーソルが最後に乗ったカード）。スクロールなどで、前のカードの「離れた」が届かなくても、2枚に同時に貼られないようにする
+let pasteTargetId: string | null = null
 // カードの画像。画像がなくても、ここから入れられる（「画像を選ぶ」、または、カードの上にカーソルを置いて貼り付け Cmd+V／Ctrl+V、ファイルのドラッグ）
 function CardImage({ projectId, path, pos }: { projectId: string; path?: string | null; pos?: string | null }) {
   const url = useContext(ImgCtx).get(path ?? '')
@@ -71,6 +73,7 @@ function CardImage({ projectId, path, pos }: { projectId: string; path?: string 
   useEffect(() => {
     if (!hover) return
     const onPaste = (e: ClipboardEvent) => {
+      if (pasteTargetId !== projectId) return
       const t = e.target as HTMLElement | null
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
       const f = Array.from(e.clipboardData?.files ?? []).find(x => x.type.startsWith('image/'))
@@ -80,11 +83,12 @@ function CardImage({ projectId, path, pos }: { projectId: string; path?: string 
     }
     document.addEventListener('paste', onPaste)
     return () => document.removeEventListener('paste', onPaste)
-  }, [hover])
+  }, [hover, projectId])
   const stop = (e: React.SyntheticEvent) => { e.stopPropagation() }
   return (
     <div className="-mx-4 -mt-4 mb-3 pt-[3px]"
-      onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
+      onMouseEnter={() => { pasteTargetId = projectId; setHover(true) }} onMouseMove={() => { if (pasteTargetId !== projectId) pasteTargetId = projectId }}
+      onMouseLeave={() => { if (pasteTargetId === projectId) pasteTargetId = null; setHover(false) }}
       onDragOver={e => { if (Array.from(e.dataTransfer.types).includes('Files')) { e.preventDefault(); setOver(true) } }}
       onDragLeave={() => setOver(false)}
       onDrop={e => { const f = Array.from(e.dataTransfer.files).find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); setOver(false); put(f) } }}>
