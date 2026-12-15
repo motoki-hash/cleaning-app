@@ -8,6 +8,7 @@ import { supabase } from '@/lib/supabase'
 import { useProjectCards } from '@/lib/pjb/useProjectCards'
 import { BUSINESSES, UNCLASSIFIED } from '@/lib/pjb/constants'
 import { formatYen, formatPercent } from '@/lib/pjb/format'
+import { hasBudgetKpi, BUDGET_KPI_RATE } from '@/lib/pjb/calc'
 import { parseTable, extractPlans, type ImportResult } from '@/lib/pjb/planImport'
 import { FY_MONTH_LABELS, fiscalYearOf, fiscalMonthIndex, currentFiscal } from '@/lib/pjb/fiscal'
 
@@ -23,6 +24,8 @@ const ACT_ROW = 'font-semibold text-slate-900'
 function Tag({ plan }: { plan: boolean }) {
   return <span className={`inline-block text-[10.5px] leading-none px-1.5 py-1 rounded mr-1.5 align-middle ${plan ? 'bg-slate-200 text-slate-600 font-medium' : 'bg-blue-100 text-blue-800 font-semibold'}`}>{plan ? '計画' : '実績/見込'}</span>
 }
+// 予実管理のKPIから外す案件（HAKUは期ずれで赤字に見えるため、案件進捗シートでも外している）
+const BUDGET_KPI_EXCLUDE = /haku/i
 const pct = (a: number, b: number) => (b ? formatPercent(a / b, 1) : '—')
 const rateOf = (p: number, s: number) => (s ? p / s : null)
 const ptDiff = (a: number | null, b: number | null) => (a === null || b === null ? '—' : `${a - b >= 0 ? '+' : '-'}${Math.abs((a - b) * 100).toFixed(1)}pt`)
@@ -113,6 +116,18 @@ export default function FyPage() {
   // この年度に売上が立つ案件（未着手は除く）。期のある案件は、期ごとに1件と数える
   const thisFy = cards.filter(c => c.project.status !== '未着手' && fiscalYearOf(c.project.sales_month) === fy)
 
+  // 予実管理のKPI（案件進捗シートと同じ）：illi案件のうち、完了した案件の「(総予算−実行費用)÷総予算」の平均が、±1%以内か
+  const kpiRows = thisFy.filter(c => hasBudgetKpi(c.business)).map(c => ({
+    id: c.project.id, name: displayPeriodName(c.project), status: c.project.status,
+    budget: c.totalBudget, exec: c.executionBudget, gap: c.budgetGap,
+    rate: c.totalBudget > 0 ? c.budgetGap / c.totalBudget : null,
+    excluded: BUDGET_KPI_EXCLUDE.test(`${c.project.name} ${displayPeriodName(c.project)}`),
+  }))
+  const kpiCounted = kpiRows.filter(r => r.status === '完了' && !r.excluded && r.rate !== null)
+  const kpiAvg = kpiCounted.length ? sum(kpiCounted.map(r => r.rate as number)) / kpiCounted.length : null
+  const kpiWithin = kpiCounted.filter(r => Math.abs(r.rate as number) <= BUDGET_KPI_RATE).length
+  const kpiNoBudget = kpiRows.filter(r => r.status === '完了' && !r.excluded && r.rate === null).length
+
   // 月別の数字をタップしたときの、案件ごとの内訳（集計と同じ条件：未着手を除き、売上計上月がその月の案件）
   const detailItems = (key: 'sales' | 'cost' | 'profit', month: number | null): BreakdownItem[] =>
     cards
@@ -170,7 +185,10 @@ export default function FyPage() {
                 empty={upTo === 0 ? 'この年度は、まだ始まっていません。' : undefined}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3 mb-5 lg:max-w-xl">
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-5">
+              <Tile label="予実管理（完了した案件・目標 ±1%以内）" value={kpiAvg === null ? '—' : formatPercent(kpiAvg, 2)}
+                sub={kpiAvg === null ? 'illi案件で、総予算が入った完了案件がありません' : `対象 ${kpiCounted.length}件（HAKU除く）／うち1%以内 ${kpiWithin}件${kpiNoBudget ? `／総予算なし ${kpiNoBudget}件` : ''}`}
+                tone={kpiAvg === null ? undefined : Math.abs(kpiAvg) <= BUDGET_KPI_RATE ? 'good' : 'bad'} />
               <Tile label="今期売上の案件（期ごとに数えた件数）" value={`${thisFy.length}件`}
                 sub={`本件（期をまとめた案件）${new Set(thisFy.map(c => c.project.group_id || c.project.id)).size}件／うち完了 ${thisFy.filter(c => c.project.status === '完了').length}件`} />
               <Tile label="売上計上月が未設定" value={`${cards.filter(c => !c.project.sales_month && c.project.status === '進行中').length}件`} sub="進行中の案件のうち" />
@@ -305,6 +323,49 @@ export default function FyPage() {
                   )
                 })}
               </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 overflow-x-auto">
+              <SectionTitle>予実管理の内訳（illi案件・総予算と実行費用の差）</SectionTitle>
+              <p className="text-[12px] text-slate-500 mb-2">
+                差率＝（総予算 − 実行費用）÷ 総予算。完了した案件の平均が、目標の±1%以内かを見ます（HAKUは期ずれのため対象外）。進行中の案件は参考で、平均に入りません。
+              </p>
+              {kpiRows.length === 0 ? <div className="text-[13px] text-slate-500 py-2">この年度に、illi案件がありません。</div> : (
+                <table className="w-full text-[13px] tabular-nums min-w-[640px]">
+                  <thead>
+                    <tr className="text-slate-500">
+                      <th className="text-left font-medium py-1.5">案件</th>
+                      <th className="text-left font-medium">状態</th>
+                      <th className="text-right font-medium">総予算</th>
+                      <th className="text-right font-medium">実行費用</th>
+                      <th className="text-right font-medium">差額</th>
+                      <th className="text-right font-medium">差率</th>
+                      <th className="text-left font-medium pl-3">判定</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...kpiRows].sort((a, b) => Number(a.excluded) - Number(b.excluded) || Number(b.status === '完了') - Number(a.status === '完了') || a.name.localeCompare(b.name)).map(r => {
+                      const counted = r.status === '完了' && !r.excluded
+                      const within = r.rate !== null && Math.abs(r.rate) <= BUDGET_KPI_RATE
+                      const verdict = r.excluded ? ['対象外（期ずれ）', 'text-slate-400']
+                        : r.rate === null ? ['総予算なし', 'text-amber-700']
+                        : counted ? (within ? ['1%以内', 'text-emerald-700'] : ['1%を超えている', 'text-rose-600'])
+                        : [within ? '参考：1%以内' : '参考：1%を超えている', 'text-slate-500']
+                      return (
+                        <tr key={r.id} className={`border-t border-slate-100 ${counted ? '' : 'text-slate-500'}`}>
+                          <td className="py-1.5 pr-2"><a href={`/pjb/${r.id}`} className="hover:underline">{r.name}</a></td>
+                          <td>{r.status}</td>
+                          <td className="text-right">{r.budget > 0 ? formatYen(r.budget) : '—'}</td>
+                          <td className="text-right">{formatYen(r.exec)}</td>
+                          <td className="text-right">{r.rate === null ? '—' : formatYen(r.gap)}</td>
+                          <td className={`text-right ${r.rate !== null && !within && counted ? 'text-rose-600 font-semibold' : ''}`}>{r.rate === null ? '—' : formatPercent(r.rate, 2)}</td>
+                          <td className={`pl-3 ${verdict[1]}`}>{verdict[0]}</td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              )}
             </div>
 
             <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 overflow-x-auto">
