@@ -490,9 +490,16 @@ function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete
   const alerts = sum(c => c.alertCount)
   const nowFy = currentFiscal().year
   const kpi = hasBudgetKpi(first.business)
+  const router = useRouter()
+  // カードのどこを押しても、全期のダッシュボードへ。リンク・ボタン・文字の選択中は、それぞれの動きを優先する
+  const openAll = (e: React.MouseEvent) => {
+    if (window.getSelection()?.toString()) return
+    if ((e.target as HTMLElement).closest('a,button,input,label')) return
+    router.push(`/pjb/${first.project.id}/all`)
+  }
 
   return (
-    <div style={{ '--pjb-accent': bizColor(first.business) } as React.CSSProperties} className={`pjb-card group rounded-xl border bg-white p-4 ${over ? 'border-rose-300' : 'border-slate-200'}`}>
+    <div onClick={openAll} style={{ '--pjb-accent': bizColor(first.business) } as React.CSSProperties} className={`pjb-card group cursor-pointer rounded-xl border bg-white p-4 ${over ? 'border-rose-300' : 'border-slate-200'}`}>
       <CardImage projectId={(members.find(c => c.project.image_path) ?? first).project.id} path={members.find(c => c.project.image_path)?.project.image_path} pos={(members.find(c => c.project.image_path) ?? first).project.image_pos} />
       <div className="mb-3">
         <div className="min-w-0">
