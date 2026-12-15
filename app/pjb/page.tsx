@@ -13,7 +13,7 @@ import { formatYen, formatSignedYen, formatPercent } from '@/lib/pjb/format'
 import { budgetGapStatus, hasBudgetKpi } from '@/lib/pjb/calc'
 import { periodLabelOf } from '@/lib/pjb/periods'
 import { useMeetingData } from '@/lib/pjb/meeting'
-import { useImageUrls, uploadProjectImage } from '@/lib/pjb/projectImage'
+import { useImageUrls, uploadProjectImage, imagePosCss } from '@/lib/pjb/projectImage'
 import { logActivity } from '@/lib/pjb/activity'
 import { useInvoiceCounts } from '@/lib/pjb/useInvoiceCounts'
 import { completenessRowsOf, type Missing } from '@/lib/pjb/completeness'
@@ -21,6 +21,7 @@ import { MoneyInput } from './components/ui'
 import TopShell from './components/TopShell'
 import BcsMark from './components/BcsMark'
 import DeleteProjectModal from './components/DeleteProjectModal'
+import ImagePosModal from './components/ImagePosModal'
 import { makeIsOver } from '@/lib/pjb/dashboard'
 import type { Project } from '@/lib/pjb/types'
 
@@ -38,24 +39,32 @@ const GapChip = ({ id }: { id: string }) => {
 const ImgCtx = createContext<Map<string, string>>(new Map())
 const ReloadCtx = createContext<() => void>(() => {})
 // カードの画像。画像がなくても、ここから入れられる（「画像を選ぶ」、または、カードの上にカーソルを置いて貼り付け Cmd+V／Ctrl+V、ファイルのドラッグ）
-function CardImage({ projectId, path }: { projectId: string; path?: string | null }) {
+function CardImage({ projectId, path, pos }: { projectId: string; path?: string | null; pos?: string | null }) {
   const url = useContext(ImgCtx).get(path ?? '')
   const reload = useContext(ReloadCtx)
   const [busy, setBusy] = useState(false)
   const [hover, setHover] = useState(false)
   const [over, setOver] = useState(false)
+  const [adjust, setAdjust] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const put = useCallback(async (f: File | undefined | null) => {
     if (!f) return
     setBusy(true)
     const r = await uploadProjectImage(projectId, f)
     if (r.error || !r.path) { setBusy(false); alert(r.error ?? '保存できませんでした'); return }
-    const { error } = await supabase.from('pjb_projects').update({ image_path: r.path }).eq('id', projectId)
+    const { error } = await supabase.from('pjb_projects').update(pos === undefined ? { image_path: r.path } : { image_path: r.path, image_pos: null }).eq('id', projectId)
     setBusy(false)
     if (error) { alert(`画像を保存できませんでした：${error.message}`); return }
     await logActivity({ projectId, action: 'update', entityType: 'project', entityLabel: '案件の画像', before: path ?? '', after: r.path })
     reload()
-  }, [projectId, path, reload])
+  }, [projectId, path, pos, reload])
+  const savePos = async (v: string) => {
+    const { error } = await supabase.from('pjb_projects').update({ image_pos: v }).eq('id', projectId)
+    if (error) { alert(`位置を保存できませんでした：${error.message}`); return }
+    await logActivity({ projectId, action: 'update', entityType: 'project', entityLabel: '案件の画像の位置', before: pos ?? '', after: v })
+    setAdjust(false)
+    reload()
+  }
   // カードの上にカーソルがあるとき、コピーした画像を貼り付けられる（文字を入力している最中は、何もしない）
   const putRef = useRef(put)
   putRef.current = put
@@ -82,17 +91,25 @@ function CardImage({ projectId, path }: { projectId: string; path?: string | nul
       <div className={`relative aspect-[16/10] overflow-hidden rounded-t-[7px] flex items-center justify-center ${over ? 'bg-blue-50 ring-2 ring-blue-400 ring-inset' : 'bg-slate-100'}`}>
         {path
           // eslint-disable-next-line @next/next/no-img-element
-          ? (url && <img src={url} alt="" loading="lazy" draggable={false} className="w-full h-full object-cover" />)
+          ? (url && <img src={url} alt="" loading="lazy" draggable={false} className="w-full h-full object-cover" style={{ objectPosition: imagePosCss(pos) }} />)
           : <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="#CBD5E1" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 21V5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v16M14 9h5a1 1 0 0 1 1 1v11M3 21h18M8 8h2M8 12h2M8 16h2M17 13h1M17 17h1" /></svg>}
-        <button type="button" disabled={busy}
-          onClick={e => { e.preventDefault(); e.stopPropagation(); inputRef.current?.click() }}
-          className={`absolute bottom-2 right-2 text-[12px] px-2.5 py-1 rounded-md bg-white/95 border border-slate-200 text-slate-700 shadow-sm hover:bg-white ${path && !busy ? 'opacity-0 group-hover:opacity-100 focus:opacity-100' : ''} transition-opacity`}>
-          {busy ? '保存中…' : path ? '画像を変える' : '画像を選ぶ'}
-        </button>
+        <div className={`absolute bottom-2 right-2 flex gap-1.5 ${path && !busy ? 'opacity-0 group-hover:opacity-100 focus-within:opacity-100' : ''} transition-opacity`}>
+          {path && url && !busy && (
+            <button type="button"
+              onClick={e => { e.preventDefault(); e.stopPropagation(); if (pos === undefined) { alert('画像の位置を保存する準備が、まだできていません。\nsupabase-pj-budget-patch-052.sql を、Supabase（PJ予算管理）で実行してください。'); return } setAdjust(true) }}
+              className="text-[12px] px-2.5 py-1 rounded-md bg-white/95 border border-slate-200 text-slate-700 shadow-sm hover:bg-white">位置を調整</button>
+          )}
+          <button type="button" disabled={busy}
+            onClick={e => { e.preventDefault(); e.stopPropagation(); inputRef.current?.click() }}
+            className="text-[12px] px-2.5 py-1 rounded-md bg-white/95 border border-slate-200 text-slate-700 shadow-sm hover:bg-white">
+            {busy ? '保存中…' : path ? '画像を変える' : '画像を選ぶ'}
+          </button>
+        </div>
         {!path && !busy && <span className="absolute bottom-2 left-3 text-[11.5px] text-slate-400">コピーして貼り付け（Cmd+V）もできます</span>}
         <input ref={inputRef} type="file" accept="image/*" className="hidden" onClick={stop}
           onChange={e => { put(e.target.files?.[0]); e.target.value = '' }} />
       </div>
+      {adjust && url && <ImagePosModal url={url} initial={pos} onSave={savePos} onClose={() => setAdjust(false)} />}
     </div>
   )
 }
@@ -408,7 +425,7 @@ function ProjectCard({ data, onDelete }: { data: ProjectCardData; onDelete?: (t:
 
   return (
     <Link href={`/pjb/${project.id}`} draggable={false} onClick={e => { if (window.getSelection()?.toString()) e.preventDefault() }} style={{ '--pjb-accent': bizColor(data.business) } as React.CSSProperties} className={`pjb-card group block rounded-xl border bg-white p-4 ${tone}`}>
-      <CardImage projectId={project.id} path={project.image_path} />
+      <CardImage projectId={project.id} path={project.image_path} pos={project.image_pos} />
       <div className="mb-3">
         <div className="min-w-0">
           <div className="text-[15px] font-semibold text-slate-900 break-words">{names.title}</div>
@@ -472,7 +489,7 @@ function GroupCard({ members, onDelete }: { members: ProjectCardData[]; onDelete
 
   return (
     <div style={{ '--pjb-accent': bizColor(first.business) } as React.CSSProperties} className={`pjb-card group rounded-xl border bg-white p-4 ${over ? 'border-rose-300' : 'border-slate-200'}`}>
-      <CardImage projectId={(members.find(c => c.project.image_path) ?? first).project.id} path={members.find(c => c.project.image_path)?.project.image_path} />
+      <CardImage projectId={(members.find(c => c.project.image_path) ?? first).project.id} path={members.find(c => c.project.image_path)?.project.image_path} pos={(members.find(c => c.project.image_path) ?? first).project.image_pos} />
       <div className="mb-3">
         <div className="min-w-0">
           <Link href={`/pjb/${first.project.id}/all`} className="block text-[15px] font-semibold text-slate-900 break-words hover:underline">{names.title}</Link>

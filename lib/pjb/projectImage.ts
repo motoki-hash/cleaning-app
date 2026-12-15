@@ -58,3 +58,11 @@ export function useImageUrls(paths: Array<string | null | undefined>): Map<strin
   }, [key])
   return urls
 }
+
+// 画像の表示位置「x y」（割合）。空欄・おかしな値は、真ん中
+export function parseImagePos(v?: string | null): { x: number; y: number } {
+  const m = (v ?? '').trim().split(/\s+/).map(Number)
+  const ok = (n: number | undefined) => (typeof n === 'number' && Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 50)
+  return { x: ok(m[0]), y: ok(m[1]) }
+}
+export const imagePosCss = (v?: string | null) => { const { x, y } = parseImagePos(v); return `${x}% ${y}%` }

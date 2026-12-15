@@ -7,7 +7,7 @@ import { fiscalYearOf, currentFiscal, dateToMonthInput, monthInputToDate } from 
 import { logActivity } from '@/lib/pjb/activity'
 import { isCommitEnter } from './ui'
 import { ProjectAssignees } from './AssigneeEditor'
-import { uploadProjectImage, useImageUrls } from '@/lib/pjb/projectImage'
+import { uploadProjectImage, useImageUrls, imagePosCss } from '@/lib/pjb/projectImage'
 import type { Project } from '@/lib/pjb/types'
 
 // 案件の基本情報：事業・売上計上月・担当者（進行管理／品質管理／設計会社／施工会社／クライアント）。すべて任意で、いつでも編集できる
@@ -166,7 +166,7 @@ function ProjectImage({ project, onSaved, save }: { project: Project; onSaved: (
     setBusy(true)
     const r = await uploadProjectImage(project.id, f)
     if (r.error || !r.path) { setBusy(false); alert(r.error ?? '保存できませんでした'); return }
-    await save({ image_path: r.path }, '案件の画像', project.image_path ?? '', r.path)
+    await save(project.image_pos === undefined ? { image_path: r.path } : { image_path: r.path, image_pos: null }, '案件の画像', project.image_path ?? '', r.path)
     setBusy(false); onSaved()
   }
   // コピーした画像を、このページで貼り付け（Cmd+V／Ctrl+V）できるようにする。文字を入力している最中は、何もしない
@@ -194,7 +194,7 @@ function ProjectImage({ project, onSaved, save }: { project: Project; onSaved: (
         className={`relative aspect-[4/3] rounded-lg border border-dashed overflow-hidden flex items-center justify-center ${over ? 'border-blue-500 bg-blue-50' : 'border-slate-300 bg-slate-50'}`}>
         {url
           // eslint-disable-next-line @next/next/no-img-element
-          ? <img src={url} alt="案件の画像" className="w-full h-full object-cover" />
+          ? <img src={url} alt="案件の画像" className="w-full h-full object-cover" style={{ objectPosition: imagePosCss(project.image_pos) }} />
           : <span className="text-[12px] text-slate-400 px-3 text-center leading-relaxed">{project.image_path ? '読み込み中…' : <>画像を、コピーして貼り付け<br />（Cmd+V／Ctrl+V）<br />または、ここへドラッグ</>}</span>}
       </div>
       <div className="flex items-center gap-3 mt-1.5 text-[12.5px]">
