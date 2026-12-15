@@ -286,7 +286,7 @@ export default function MeetingPage() {
     const openRiskDrawer = (id: string) => { setOpenId(null); setNewRisk(null); setOpenRiskId(id) }
     return (
       <Fragment key={p.id}>
-        <tr onClick={() => setOpenId(p.id)} className={`${myRisks.length ? '' : 'border-b border-slate-100'} ${rowCls}`}>
+        <tr onClick={() => setOpenId(p.id)} className={`${myRisks.length ? '' : 'border-b border-slate-300'} ${rowCls}`}>
           <td className={`border-l-4 ${LEVEL_BAR[level]} py-2.5 pr-3 ${inGroup ? 'pl-7' : 'pl-3'}`}>
             <a href={`/pjb/${p.id}`} onClick={e => e.stopPropagation()} className="block font-medium text-slate-900 truncate max-w-[210px] hover:text-blue-600 hover:underline" title={`${inGroup ? (periodLabelOf(p) || p.name) : nameOf(p)}（押すと、この案件のページを開きます）`}>{inGroup ? (periodLabelOf(p) || p.name) : nameOf(p)}</a>
             {sub && <div className="text-[12px] text-slate-400 truncate max-w-[210px]">{sub}</div>}
@@ -333,12 +333,12 @@ export default function MeetingPage() {
           <td className="px-3 py-2.5">
             {/* 開いているリスクを、全部・1件ずつ・全文で出す。重要なものを上に、ペンディングは下に */}
             {allRisks.length > 0 && (
-              <div className="grid gap-2 max-w-[400px]">
+              <div className="max-w-[400px] divide-y divide-slate-200">
                 {[...allRisks].sort((a, b) => riskOrder(a) - riskOrder(b)).map(x => {
                   const pending = isPendingKind(x.kind)
                   const kindText = pending ? 'ペンディング' : x.kind && riskKindLabel(x.kind) !== 'リスク（区分未選択）' && x.kind !== 'リスク' ? x.kind : ''
                   return (
-                    <div key={x.id} onClick={e => { e.stopPropagation(); openRiskDrawer(x.id) }} className={`flex items-start gap-1.5 hover:underline cursor-pointer leading-snug ${pending ? 'text-slate-500' : 'text-slate-800'}`} title="押すと、このリスクの詳細を開きます">
+                    <div key={x.id} onClick={e => { e.stopPropagation(); openRiskDrawer(x.id) }} className={`flex items-start gap-1.5 hover:underline cursor-pointer leading-snug py-1.5 first:pt-0 last:pb-0 ${pending ? 'text-slate-500' : 'text-slate-800'}`} title="押すと、このリスクの詳細を開きます">
                       {x.severity ? <span className={`shrink-0 w-5 text-center py-0.5 rounded border text-[11px] font-semibold ${SEV_CLS[x.severity] ?? ''}`}>{x.severity}</span> : <span className="shrink-0 w-5" />}
                       <span className="whitespace-pre-wrap break-words">
                         {kindText && <span className={`mr-1.5 text-[11px] font-medium ${pending ? 'text-violet-600' : 'text-orange-700'}`}>{kindText}</span>}
@@ -362,7 +362,7 @@ export default function MeetingPage() {
           </td>
         </tr>
         {myRisks.length > 0 && (
-          <tr onClick={() => setOpenId(p.id)} className={`border-b border-slate-100 ${rowCls}`}>
+          <tr onClick={() => setOpenId(p.id)} className={`border-b border-slate-300 ${rowCls}`}>
             <td colSpan={COLS} className={`border-l-4 ${LEVEL_BAR[level]} pb-2.5 pr-3 ${inGroup ? 'pl-7' : 'pl-3'}`}>
               <div className="grid gap-1 rounded-md bg-rose-50/50 px-3 py-2">
                 {myRisks.map(x => {
@@ -471,7 +471,7 @@ export default function MeetingPage() {
         </div>
 
         <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
-          <table className="w-full text-[13px] min-w-[1180px]">
+          <table className="w-full text-[13px] min-w-[1180px] [&_td]:align-top [&_td+td]:border-l [&_td+td]:border-slate-200 [&_th+th]:border-l [&_th+th]:border-slate-200">
             <thead>
               <tr className="text-left text-slate-500 bg-slate-50 border-b border-slate-200">
                 <th className="border-l-4 border-l-transparent pl-3 pr-3 py-2.5 font-medium w-[230px]">案件</th>
