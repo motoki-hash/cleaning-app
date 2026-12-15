@@ -39,6 +39,7 @@ export default function FyPage() {
   const [plans, setPlans] = useState<Plan[]>(plansCache.get(now.year) ?? [])
   const [planError, setPlanError] = useState(false)
   const [showImport, setShowImport] = useState(false)
+  const [detail, setDetail] = useState<{ key: 'sales' | 'cost' | 'profit'; month: number | null } | null>(null)
 
   const loadPlans = useCallback(async () => {
     const { data, error } = await supabase.from('pjb_fy_plans').select('*').eq('fiscal_year', fy)
@@ -109,6 +110,16 @@ export default function FyPage() {
   const upTo = isCur ? now.month : fy < now.year ? 12 : 0
   const tot = (key: keyof typeof all[number], to = 12) => sum(all.slice(0, to).map(r => r[key]))
 
+  // 月別の数字をタップしたときの、案件ごとの内訳（集計と同じ条件：未着手を除き、売上計上月がその月の案件）
+  const detailItems = (key: 'sales' | 'cost' | 'profit', month: number | null): BreakdownItem[] =>
+    cards
+      .filter(c => c.project.status !== '未着手' && fiscalYearOf(c.project.sales_month) === fy && (month === null || fiscalMonthIndex(c.project.sales_month) === month))
+      .map(c => ({
+        id: c.project.id, name: displayPeriodName(c.project), business: c.business, status: c.project.status,
+        month: fiscalMonthIndex(c.project.sales_month) || 1,
+        amount: key === 'sales' ? c.bnsSell : key === 'cost' ? c.bnsCost : c.bnsSell - c.bnsCost,
+      }))
+
   // 「通期」「当月まで」の枠に出す行（売上高・売上原価・売上利益・利益率）
   const summaryRows = (to: number): SummaryRow[] => {
     const pS = tot('planS', to), pC = tot('planC', to), pP = tot('planP', to)
@@ -165,6 +176,7 @@ export default function FyPage() {
 
             <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 overflow-x-auto">
               <SectionTitle>月別（全体・千円）</SectionTitle>
+              <p className="text-[12px] text-slate-500 -mt-1 mb-2">「実績/見込」の数字（点線の下線つき）をタップすると、どの案件がいくらか、内訳が出ます。</p>
               <table className="w-full text-[13px] tabular-nums min-w-[760px]">
                 <thead>
                   <tr className="text-slate-500">
@@ -180,8 +192,18 @@ export default function FyPage() {
                   ] as const).map(([label, key, plan, top]) => (
                     <tr key={key} className={`${top ? 'border-t-2 border-slate-200' : 'border-t border-slate-100'} ${plan ? PLAN_ROW : ACT_ROW}`}>
                       <td className="py-1.5 pr-2 pl-1.5 whitespace-nowrap"><Tag plan={plan} /><span className={plan ? '' : 'text-slate-900'}>{label}</span></td>
-                      {all.map((r, i) => <td key={i} className="text-right px-1.5">{k(r[key])}</td>)}
-                      <td className="text-right pl-2 pr-1.5">{k(tot(key))}</td>
+                      {all.map((r, i) => (
+                        <td key={i}
+                          className={`text-right px-1.5 ${plan ? '' : CLICK_CELL}`}
+                          title={plan ? undefined : 'タップすると、案件ごとの内訳が出ます'}
+                          onClick={plan ? undefined : () => setDetail({ key: key as 'sales' | 'cost' | 'profit', month: i + 1 })}
+                        >{k(r[key])}</td>
+                      ))}
+                      <td
+                        className={`text-right pl-2 pr-1.5 ${plan ? '' : CLICK_CELL}`}
+                        title={plan ? undefined : 'タップすると、年間の案件ごとの内訳が出ます'}
+                        onClick={plan ? undefined : () => setDetail({ key: key as 'sales' | 'cost' | 'profit', month: null })}
+                      >{k(tot(key))}</td>
                     </tr>
                   ))}
                   {([['利益率', 'planP', 'planS', true], ['利益率', 'profit', 'sales', false]] as const).map(([label, a, b, plan]) => (
@@ -337,6 +359,12 @@ export default function FyPage() {
           </>
         )}
       </div>
+      {detail && (
+        <BreakdownModal
+          title={`${detail.month === null ? `${fy}年度（通期）` : FY_MONTH_LABELS[detail.month - 1]}の${{ sales: '売上', cost: '原価', profit: '利益' }[detail.key]}　実績/見込`}
+          items={detailItems(detail.key, detail.month)} businesses={businesses} showMonth={detail.month === null} onClose={() => setDetail(null)}
+        />
+      )}
       {showImport && <ImportModal fy={fy} onClose={() => setShowImport(false)} onApply={applyImport} />}
     </TopShell>
   )
@@ -412,6 +440,51 @@ function ImportModal({ fy, onClose, onApply }: { fy: number; onClose: () => void
             className="flex-1 bg-[#17382f] disabled:opacity-40 text-white rounded-lg py-2.5 text-[14px] font-medium"
           >{saving ? '保存中…' : '計画に反映する'}</button>
         </div>
+      </div>
+    </div>
+  )
+}
+
+const CLICK_CELL = 'cursor-pointer hover:bg-blue-50 underline decoration-dotted decoration-slate-300 underline-offset-4'
+
+type BreakdownItem = { id: string; name: string; business: string; status: string; month: number; amount: number }
+
+// 月別の数字の内訳：案件ごとの金額（事業ごとに小計）
+function BreakdownModal({ title, items, businesses, showMonth, onClose }: { title: string; items: BreakdownItem[]; businesses: string[]; showMonth: boolean; onClose: () => void }) {
+  const shown = items.filter(i => i.amount !== 0)
+  const total = sum(items.map(i => i.amount))
+  const names = [...businesses, ...Array.from(new Set(shown.map(i => i.business))).filter(b => !businesses.includes(b))]   // 想定外の事業名も、漏らさず出す
+  const groups = names.map(b => ({ b, rows: shown.filter(i => i.business === b).sort((x, y) => y.amount - x.amount) })).filter(g => g.rows.length > 0)
+  return (
+    <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center">
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="relative bg-white w-full sm:max-w-2xl rounded-t-2xl sm:rounded-2xl p-5 max-h-[85vh] overflow-y-auto">
+        <div className="flex items-start gap-3 mb-1">
+          <div className="text-[17px] font-semibold text-slate-900">{title}の内訳</div>
+          <button onClick={onClose} className="ml-auto text-[13px] px-3 py-1 rounded-lg border border-slate-300 text-slate-700">閉じる</button>
+        </div>
+        <div className="text-[13px] text-slate-500 mb-3">合計 <span className="font-semibold text-slate-900 tabular-nums">{formatYen(total)}</span>（{shown.length}件）。完了＝実績、それ以外＝見込。金額は税別・円。</div>
+        {groups.length === 0 && <div className="text-[13px] text-slate-500 py-4">該当する案件がありません。</div>}
+        {groups.map(g => (
+          <div key={g.b} className="mb-3">
+            <div className="flex items-baseline text-[13px] font-semibold text-slate-800 border-b border-slate-200 pb-1">
+              <span>{g.b}</span>
+              <span className="ml-auto tabular-nums">{formatYen(sum(g.rows.map(r => r.amount)))}</span>
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {g.rows.map(r => (
+                <li key={r.id}>
+                  <a href={`/pjb/${r.id}`} className="flex items-baseline gap-2 py-1.5 text-[13px] hover:bg-slate-50">
+                    {showMonth && <span className="w-8 shrink-0 text-slate-400">{FY_MONTH_LABELS[r.month - 1]}</span>}
+                    <span className="truncate text-slate-900">{r.name}</span>
+                    <span className={`shrink-0 text-[11px] px-1.5 py-0.5 rounded ${r.status === '完了' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>{r.status === '完了' ? '実績' : '見込'}</span>
+                    <span className="ml-auto tabular-nums text-slate-900 shrink-0">{formatYen(r.amount)}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </div>
     </div>
   )
