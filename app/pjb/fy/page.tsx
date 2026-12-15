@@ -110,6 +110,9 @@ export default function FyPage() {
   const upTo = isCur ? now.month : fy < now.year ? 12 : 0
   const tot = (key: keyof typeof all[number], to = 12) => sum(all.slice(0, to).map(r => r[key]))
 
+  // この年度に売上が立つ案件（未着手は除く）。期のある案件は、期ごとに1件と数える
+  const thisFy = cards.filter(c => c.project.status !== '未着手' && fiscalYearOf(c.project.sales_month) === fy)
+
   // 月別の数字をタップしたときの、案件ごとの内訳（集計と同じ条件：未着手を除き、売上計上月がその月の案件）
   const detailItems = (key: 'sales' | 'cost' | 'profit', month: number | null): BreakdownItem[] =>
     cards
@@ -168,7 +171,8 @@ export default function FyPage() {
               />
             </div>
             <div className="grid grid-cols-2 gap-3 mb-5 lg:max-w-xl">
-              <Tile label="今期売上の案件" value={`${cards.filter(c => c.project.status !== '未着手' && fiscalYearOf(c.project.sales_month) === fy).length}件`} sub={`うち完了 ${cards.filter(c => fiscalYearOf(c.project.sales_month) === fy && c.project.status === '完了').length}件`} />
+              <Tile label="今期売上の案件（期ごとに数えた件数）" value={`${thisFy.length}件`}
+                sub={`本件（期をまとめた案件）${new Set(thisFy.map(c => c.project.group_id || c.project.id)).size}件／うち完了 ${thisFy.filter(c => c.project.status === '完了').length}件`} />
               <Tile label="売上計上月が未設定" value={`${cards.filter(c => !c.project.sales_month && c.project.status === '進行中').length}件`} sub="進行中の案件のうち" />
             </div>
 
