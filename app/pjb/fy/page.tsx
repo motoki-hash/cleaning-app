@@ -137,7 +137,7 @@ export default function FyPage() {
               <Tile label="売上計上月が未設定" value={`${cards.filter(c => !c.project.sales_month && c.project.status === '進行中').length}件`} sub="進行中の案件のうち" />
             </div>
 
-            <Chart rows={all} />
+            <Chart rows={all} solidTo={upTo} />
 
             <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 overflow-x-auto">
               <SectionTitle>月別（全体・千円）</SectionTitle>
@@ -340,37 +340,82 @@ function Tile({ label, value, sub, tone }: { label: string; value: string; sub?:
   )
 }
 
-// 累計の推移（売上/利益 × 計画/実績・見込）
-function Chart({ rows }: { rows: { planS: number; planP: number; sales: number; profit: number }[] }) {
+// キリのいい目盛り（0〜最大）を作る
+function niceScale(max: number): { top: number; ticks: number[] } {
+  const raw = Math.max(max, 1) / 4
+  const pow = Math.pow(10, Math.floor(Math.log10(raw)))
+  const step = [1, 2, 2.5, 5, 10].map(m => m * pow).find(s => s >= raw) || 10 * pow
+  const n = Math.ceil(max / step)
+  return { top: step * n, ticks: Array.from({ length: n + 1 }, (_, i) => step * i) }
+}
+const signed = (v: number) => (v < 0 ? '-' : '+') + k(Math.abs(v))
+
+// 累計の推移（売上/利益 × 計画/実績・見込）。案件進捗シートと同じく、数字を点の上に出し、下に計画との差を並べる。
+// solidTo: 先頭から何か月分を「実績（実線・点つき）」とし、それ以降を「見込（点線）」にするか
+function Chart({ rows, solidTo }: { rows: { planS: number; planP: number; sales: number; profit: number }[]; solidTo: number }) {
   const lines = [
-    { label: '売上計画', data: cumulative(rows.map(r => r.planS)), color: '#94a3b8', dash: '5 4' },
-    { label: '売上 実績/見込', data: cumulative(rows.map(r => r.sales)), color: '#008CE3' },
-    { label: '利益計画', data: cumulative(rows.map(r => r.planP)), color: '#cbd5e1', dash: '5 4' },
-    { label: '利益 実績/見込', data: cumulative(rows.map(r => r.profit)), color: '#10b981' },
+    { label: '売上計画', data: cumulative(rows.map(r => r.planS)), color: '#94a3b8', plan: true },
+    { label: '売上 実績/見込', data: cumulative(rows.map(r => r.sales)), color: '#0b6fb8', plan: false },
+    { label: '利益計画', data: cumulative(rows.map(r => r.planP)), color: '#e0b84a', plan: true },
+    { label: '利益 実績/見込', data: cumulative(rows.map(r => r.profit)), color: '#c2740f', plan: false },
   ]
-  const W = 720, H = 240, L = 56, R = 12, T = 12, B = 28
-  const max = Math.max(1, ...lines.flatMap(l => l.data))
+  const W = 960, H = 330, L = 76, R = 28, T = 26, B = 30, GAP = 22
+  const { top, ticks } = niceScale(Math.max(...lines.flatMap(l => l.data)))
   const x = (i: number) => L + (i * (W - L - R)) / 11
-  const y = (v: number) => T + (1 - v / max) * (H - T - B)
+  const y = (v: number) => T + (1 - v / top) * (H - T - B)
+  const gapS = cumulative(rows.map(r => r.sales - r.planS))
+  const gapP = cumulative(rows.map(r => r.profit - r.planP))
+  const totalH = H + GAP * 2 + 10
+  const pts = (d: number[], from: number, to: number) => d.slice(from, to).map((v, j) => `${x(from + j)},${y(v)}`).join(' ')
+  const cut = Math.min(Math.max(solidTo, 0), 12)
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5">
-      <SectionTitle>累計の推移</SectionTitle>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto">
-        {[0, 0.25, 0.5, 0.75, 1].map(t => (
-          <g key={t}>
-            <line x1={L} x2={W - R} y1={y(max * t)} y2={y(max * t)} stroke="#e2e8f0" />
-            <text x={L - 6} y={y(max * t) + 4} fontSize="10" textAnchor="end" fill="#64748b">{k(max * t)}</text>
-          </g>
-        ))}
-        {FY_MONTH_LABELS.map((l, i) => <text key={l} x={x(i)} y={H - 8} fontSize="10" textAnchor="middle" fill="#64748b">{l}</text>)}
+      <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1 mb-1">
+        <SectionTitle>累計の推移</SectionTitle>
         {lines.map(l => (
-          <polyline key={l.label} fill="none" stroke={l.color} strokeWidth="2" strokeDasharray={l.dash}
-            points={l.data.map((v, i) => `${x(i)},${y(v)}`).join(' ')} />
+          <span key={l.label} className="inline-flex items-center gap-1.5 text-[12px] text-slate-600">
+            <svg width="26" height="8"><line x1="0" x2="26" y1="4" y2="4" stroke={l.color} strokeWidth={l.plan ? 2 : 3} strokeDasharray={l.plan ? undefined : '5 3'} /></svg>
+            {l.label}
+          </span>
         ))}
-      </svg>
-      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1 text-[12px] text-slate-600">
-        {lines.map(l => <span key={l.label} className="inline-flex items-center gap-1.5"><i className="inline-block w-4 h-0.5" style={{ background: l.color }} />{l.label}</span>)}
-        <span className="text-slate-400">（単位：千円）</span>
+        <span className="text-[12px] text-slate-400">（単位：千円。実線の点＝実績、点線＝見込）</span>
+      </div>
+      <div className="overflow-x-auto">
+        <svg viewBox={`0 0 ${W} ${totalH}`} className="w-full h-auto min-w-[720px]">
+          {ticks.map(t => (
+            <g key={t}>
+              <line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="#e2e8f0" />
+              <text x={L - 8} y={y(t) + 4} fontSize="12" textAnchor="end" fill="#64748b">{k(t)}</text>
+            </g>
+          ))}
+          {FY_MONTH_LABELS.map((l, i) => <text key={l} x={x(i)} y={H - 8} fontSize="13" fontWeight="600" textAnchor="middle" fill="#475569">{l}</text>)}
+          {/* 計画（細い実線） */}
+          {lines.filter(l => l.plan).map(l => (
+            <polyline key={l.label} fill="none" stroke={l.color} strokeWidth="2.5" points={pts(l.data, 0, 12)} />
+          ))}
+          {/* 実績（太い実線＋点）→ 見込（太い点線） */}
+          {lines.filter(l => !l.plan).map(l => (
+            <g key={l.label}>
+              {cut > 1 && <polyline fill="none" stroke={l.color} strokeWidth="4" strokeLinejoin="round" points={pts(l.data, 0, cut)} />}
+              {cut < 12 && <polyline fill="none" stroke={l.color} strokeWidth="3" strokeDasharray="7 5" points={pts(l.data, Math.max(cut - 1, 0), 12)} />}
+              {l.data.map((v, i) => i < cut && <circle key={i} cx={x(i)} cy={y(v)} r="4" fill={l.color} />)}
+            </g>
+          ))}
+          {/* 数字（実績/見込の累計）。白いふちを付けて、線に重なっても読めるようにする */}
+          {lines.filter(l => !l.plan).map(l => l.data.map((v, i) => (
+            <text key={l.label + i} x={x(i)} y={y(v) - 10} fontSize="12" fontWeight="600" textAnchor="middle" fill={l.color}
+              stroke="#fff" strokeWidth="3" paintOrder="stroke">{k(v)}</text>
+          )))}
+          {/* 計画との差（累計） */}
+          {([['売上計画差', gapS, '#0b6fb8'], ['利益計画差', gapP, '#c2740f']] as const).map(([label, g, color], r) => (
+            <g key={label}>
+              <text x={4} y={H + 16 + r * GAP} fontSize="13" fontWeight="700" fill={color}>{label}</text>
+              {g.map((v, i) => (
+                <text key={i} x={x(i)} y={H + 16 + r * GAP} fontSize="12.5" fontWeight="600" textAnchor="middle" fill={Math.round(v / 1000) < 0 ? '#e11d48' : '#334155'}>{signed(v)}</text>
+              ))}
+            </g>
+          ))}
+        </svg>
       </div>
     </div>
   )
