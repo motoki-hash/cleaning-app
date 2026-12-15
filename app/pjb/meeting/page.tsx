@@ -269,7 +269,8 @@ export default function MeetingPage() {
 
   const COLS = 9
   const renderRow = (r: Row, inGroup: boolean) => {
-    const { p, last, fresh, open, level, rc, pc, baseline, diff, budget, top, moreRisks, nextAction } = r
+    const { p, last, fresh, open, level, rc, pc, baseline, diff, budget, nextAction } = r
+    const allRisks = risksBy.get(p.id) ?? []
     const auto = autoBy.get(p.id)
     const pi = phaseIndex(auto?.phase ?? last?.phase)
     const differs = !!auto && !!last?.phase && last.phase !== auto.phase
@@ -327,16 +328,20 @@ export default function MeetingPage() {
             )}
           </td>
           <td className="px-3 py-2.5">
-            {top ? (
-              <div onClick={e => { e.stopPropagation(); openRiskDrawer(top.id) }} className="flex items-center gap-1.5 hover:underline" title={`${top.title}（押すと詳細）`}>
-                {top.severity && <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] font-semibold ${SEV_CLS[top.severity] ?? ''}`}>{top.severity}</span>}
-                <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] ${kindCls(top.kind)}`}>{isPendingKind(top.kind) ? 'ペンディング' : riskKindLabel(top.kind) === 'リスク（区分未選択）' ? 'リスク' : top.kind}</span>
-                <span className="truncate max-w-[220px] text-slate-800">{top.title}</span>
-                {moreRisks > 0 && <span className="shrink-0 text-[12px] text-slate-400">ほか{moreRisks}件</span>}
+            {/* 開いているリスクを、全部・1件ずつ・全文で出す（切らない。押すとそのリスクの詳細） */}
+            {allRisks.length > 0 && (
+              <div className="grid gap-1.5 min-w-[280px] max-w-[440px]">
+                {allRisks.map(x => (
+                  <div key={x.id} onClick={e => { e.stopPropagation(); openRiskDrawer(x.id) }} className="flex items-start gap-1.5 hover:underline cursor-pointer leading-snug" title="押すと、このリスクの詳細を開きます">
+                    {x.severity && <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] font-semibold ${SEV_CLS[x.severity] ?? ''}`}>{x.severity}</span>}
+                    <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] ${kindCls(x.kind)}`}>{isPendingKind(x.kind) ? 'ペンディング' : riskKindLabel(x.kind) === 'リスク（区分未選択）' ? 'リスク' : x.kind}</span>
+                    <span className="text-slate-800 whitespace-pre-wrap break-words">{x.title}</span>
+                  </div>
+                ))}
               </div>
-            ) : null}
+            )}
           </td>
-          <td className="px-3 py-2.5 text-slate-700"><div className="truncate max-w-[220px]" title={nextAction}>{nextAction}</div></td>
+          <td className="px-3 py-2.5 text-slate-700"><div className="min-w-[200px] max-w-[320px] whitespace-pre-wrap break-words leading-snug">{nextAction}</div></td>
           <td className="px-3 py-2.5 text-slate-700">
             <div className="flex flex-wrap items-center gap-1.5">
               {last && <span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${HEALTH_CLS[last.health] ?? ''}`}>{last.health}</span>}
