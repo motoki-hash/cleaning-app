@@ -17,6 +17,11 @@ const sum = (a: number[]) => a.reduce((s, x) => s + x, 0)
 const cumulative = (a: number[]) => a.reduce<number[]>((acc, x) => [...acc, (acc[acc.length - 1] || 0) + x], [])
 const k = (v: number) => Math.round(v / 1000).toLocaleString('ja-JP')
 const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1)
+const pct = (a: number, b: number) => (b ? formatPercent(a / b, 1) : '—')
+const rateOf = (p: number, s: number) => (s ? p / s : null)
+const ptDiff = (a: number | null, b: number | null) => (a === null || b === null ? '—' : `${a - b >= 0 ? '+' : '-'}${Math.abs((a - b) * 100).toFixed(1)}pt`)
+// 差の色。良い差は青、悪い差は赤。原価は「多い」ほど悪いので逆にする
+const diffCls = (v: number, costLike = false) => Math.round(v / 1000) === 0 ? 'text-slate-500' : (costLike ? v > 0 : v < 0) ? 'text-rose-600' : 'text-blue-700'
 
 // 年度ごとの計画を覚えておき、ページを切り替えたときすぐ表示する
 const plansCache = new Map<number, Plan[]>()
@@ -91,18 +96,24 @@ export default function FyPage() {
     const a = actual(b, i)
     const sales = a.done.sales + a.fc.sales
     const cost = a.done.cost + a.fc.cost
-    return { planS, planP: planS - planC, sales, profit: sales - cost, doneSales: a.done.sales, doneProfit: a.done.sales - a.done.cost }
+    return { planS, planC, planP: planS - planC, sales, cost, profit: sales - cost, doneSales: a.done.sales, doneProfit: a.done.sales - a.done.cost }
   })
   const all = series(null)
   const isCur = fy === now.year
   const upTo = isCur ? now.month : fy < now.year ? 12 : 0
   const tot = (key: keyof typeof all[number], to = 12) => sum(all.slice(0, to).map(r => r[key]))
 
-  const kpi = {
-    ytdPlanS: tot('planS', upTo), ytdS: tot('sales', upTo), ytdPlanP: tot('planP', upTo), ytdP: tot('profit', upTo),
-    fyPlanS: tot('planS'), fyS: tot('sales'), fyPlanP: tot('planP'), fyP: tot('profit'),
+  // 「通期」「当月まで」の枠に出す行（売上高・売上原価・売上利益・利益率）
+  const summaryRows = (to: number): SummaryRow[] => {
+    const pS = tot('planS', to), pC = tot('planC', to), pP = tot('planP', to)
+    const aS = tot('sales', to), aC = tot('cost', to), aP = tot('profit', to)
+    return [
+      { label: '売上高', plan: pS, act: aS },
+      { label: '売上原価', plan: pC, act: aC, costLike: true },
+      { label: '売上利益', plan: pP, act: aP },
+      { label: '利益率', plan: pP, act: aP, rateBase: { plan: pS, act: aS } },
+    ]
   }
-  const rate = (a: number, b: number) => (b ? a / b : 0)
 
   return (
     <TopShell active="fy">
@@ -126,13 +137,20 @@ export default function FyPage() {
 
         {loading ? <div className="text-slate-500 text-[14px]">読み込み中…</div> : (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
-              <Tile label={`${isCur ? `${FY_MONTH_LABELS[now.month - 1]}まで` : '期間'}の売上達成`} value={formatPercent(rate(kpi.ytdS, kpi.ytdPlanS), 1)} sub={`${formatYen(kpi.ytdS)} / 計画 ${formatYen(kpi.ytdPlanS)}`} />
-              <Tile label="利益達成" value={formatPercent(rate(kpi.ytdP, kpi.ytdPlanP), 1)} sub={`${formatYen(kpi.ytdP)} / 計画 ${formatYen(kpi.ytdPlanP)}`} />
-              <Tile label="通期の売上達成（見込）" value={formatPercent(rate(kpi.fyS, kpi.fyPlanS), 1)} sub={`${formatYen(kpi.fyS)} / 計画 ${formatYen(kpi.fyPlanS)}`} />
-              <Tile label="通期の利益達成（見込）" value={formatPercent(rate(kpi.fyP, kpi.fyPlanP), 1)} sub={`${formatYen(kpi.fyP)} / 計画 ${formatYen(kpi.fyPlanP)}`} />
-              <Tile label="通期の利益率（見込）" value={formatPercent(rate(kpi.fyP, kpi.fyS), 1)} sub={`計画 ${formatPercent(rate(kpi.fyPlanP, kpi.fyPlanS), 1)}`} />
-              <Tile label="利益差額（通期・計画比）" value={formatYen(kpi.fyP - kpi.fyPlanP)} sub="見込 − 計画" tone={kpi.fyP - kpi.fyPlanP < 0 ? 'bad' : 'good'} />
+            <div className="grid lg:grid-cols-2 gap-3 mb-3">
+              <SummaryTable
+                title={`通期（${fy}年度）`} unitNote="千円"
+                heads={['総計画', '通期見込み（着地予想）']}
+                rows={summaryRows(12)}
+              />
+              <SummaryTable
+                title={upTo > 0 ? `当月まで（${FY_MONTH_LABELS[upTo - 1]}までの累計）` : '当月まで'} unitNote="千円"
+                heads={['計画', '実績・見込']}
+                rows={summaryRows(upTo)}
+                empty={upTo === 0 ? 'この年度は、まだ始まっていません。' : undefined}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3 mb-5 lg:max-w-xl">
               <Tile label="今期売上の案件" value={`${cards.filter(c => c.project.status !== '未着手' && fiscalYearOf(c.project.sales_month) === fy).length}件`} sub={`うち完了 ${cards.filter(c => fiscalYearOf(c.project.sales_month) === fy && c.project.status === '完了').length}件`} />
               <Tile label="売上計上月が未設定" value={`${cards.filter(c => !c.project.sales_month && c.project.status === '進行中').length}件`} sub="進行中の案件のうち" />
             </div>
@@ -151,7 +169,8 @@ export default function FyPage() {
                 </thead>
                 <tbody>
                   {([
-                    ['売上計画', 'planS'], ['売上 実績/見込', 'sales'], ['利益計画', 'planP'], ['利益 実績/見込', 'profit'],
+                    ['売上計画', 'planS'], ['売上 実績/見込', 'sales'], ['原価計画', 'planC'], ['原価 実績/見込', 'cost'],
+                    ['利益計画', 'planP'], ['利益 実績/見込', 'profit'],
                   ] as const).map(([label, key]) => (
                     <tr key={key} className="border-t border-slate-100">
                       <td className="py-1.5 pr-2 text-slate-700">{label}</td>
@@ -159,35 +178,97 @@ export default function FyPage() {
                       <td className="text-right pl-2 font-semibold">{k(tot(key))}</td>
                     </tr>
                   ))}
-                  {([['売上 計画差', 'sales', 'planS'], ['利益 計画差', 'profit', 'planP']] as const).map(([label, a, b]) => (
+                  {([['利益率 計画', 'planP', 'planS'], ['利益率 実績/見込', 'profit', 'sales']] as const).map(([label, a, b]) => (
                     <tr key={label} className="border-t border-slate-100">
                       <td className="py-1.5 pr-2 text-slate-700">{label}</td>
-                      {all.map((r, i) => <td key={i} className={`text-right px-1.5 ${r[a] - r[b] < 0 ? 'text-rose-600' : 'text-slate-700'}`}>{k(r[a] - r[b])}</td>)}
-                      <td className={`text-right pl-2 font-semibold ${tot(a) - tot(b) < 0 ? 'text-rose-600' : ''}`}>{k(tot(a) - tot(b))}</td>
+                      {all.map((r, i) => <td key={i} className="text-right px-1.5">{formatPercent(rateOf(r[a], r[b]), 1)}</td>)}
+                      <td className="text-right pl-2 font-semibold">{formatPercent(rateOf(tot(a), tot(b)), 1)}</td>
+                    </tr>
+                  ))}
+                  {([['売上 計画差', 'sales', 'planS', false], ['原価 計画差', 'cost', 'planC', true], ['利益 計画差', 'profit', 'planP', false]] as const).map(([label, a, b, costLike]) => (
+                    <tr key={label} className="border-t border-slate-100">
+                      <td className="py-1.5 pr-2 text-slate-700">{label}</td>
+                      {all.map((r, i) => <td key={i} className={`text-right px-1.5 ${diffCls(r[a] - r[b], costLike)}`}>{k(r[a] - r[b])}</td>)}
+                      <td className={`text-right pl-2 font-semibold ${diffCls(tot(a) - tot(b), costLike)}`}>{k(tot(a) - tot(b))}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
 
+            <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5 overflow-x-auto">
+              <SectionTitle>累計（全体・千円）</SectionTitle>
+              <table className="w-full text-[13px] tabular-nums min-w-[760px]">
+                <thead>
+                  <tr className="text-slate-500">
+                    <th className="text-left font-medium py-1.5 pr-2 w-36"></th>
+                    {FY_MONTH_LABELS.map(l => <th key={l} className="text-right font-medium px-1.5">{l}</th>)}
+                  </tr>
+                </thead>
+                {([
+                  ['売上', 'planS', 'sales', false], ['原価', 'planC', 'cost', true], ['利益', 'planP', 'profit', false],
+                ] as const).map(([name, pk, ak, costLike]) => {
+                  const cp = cumulative(all.map(r => r[pk])), ca = cumulative(all.map(r => r[ak]))
+                  return (
+                    <tbody key={name} className="border-t-2 border-slate-200">
+                      <tr><td className="py-1.5 pr-2 text-slate-700">累計{name}計画</td>{cp.map((v, i) => <td key={i} className="text-right px-1.5">{k(v)}</td>)}</tr>
+                      <tr><td className="py-1.5 pr-2 text-slate-900 font-semibold">累計{name}見込</td>{ca.map((v, i) => <td key={i} className="text-right px-1.5 font-semibold">{k(v)}</td>)}</tr>
+                      <tr><td className="py-1.5 pr-2 text-slate-700">計画差異</td>{ca.map((v, i) => <td key={i} className={`text-right px-1.5 ${diffCls(v - cp[i], costLike)}`}>{k(v - cp[i])}</td>)}</tr>
+                      <tr><td className="py-1.5 pr-2 text-slate-700">累計{name}達成率</td>{ca.map((v, i) => <td key={i} className="text-right px-1.5">{pct(v, cp[i])}</td>)}</tr>
+                    </tbody>
+                  )
+                })}
+                {(() => {
+                  const cPS = cumulative(all.map(r => r.planS)), cPP = cumulative(all.map(r => r.planP))
+                  const cS = cumulative(all.map(r => r.sales)), cP = cumulative(all.map(r => r.profit))
+                  return (
+                    <tbody className="border-t-2 border-slate-200">
+                      <tr><td className="py-1.5 pr-2 text-slate-700">累計利益率 計画</td>{cPP.map((v, i) => <td key={i} className="text-right px-1.5">{formatPercent(rateOf(v, cPS[i]), 1)}</td>)}</tr>
+                      <tr><td className="py-1.5 pr-2 text-slate-900 font-semibold">累計利益率 見込</td>{cP.map((v, i) => <td key={i} className="text-right px-1.5 font-semibold">{formatPercent(rateOf(v, cS[i]), 1)}</td>)}</tr>
+                    </tbody>
+                  )
+                })()}
+              </table>
+            </div>
+
             <div className="bg-white rounded-xl border border-slate-200 p-4 mb-5">
-              <SectionTitle>事業別の達成度（通期）</SectionTitle>
-              <div className="grid gap-3">
+              <SectionTitle>事業別の内訳（通期・千円）</SectionTitle>
+              <p className="text-[12px] text-slate-500 mb-3">実績値は、完了した案件の実績と、進行中の案件の見込を合わせた数字です。</p>
+              <div className="grid lg:grid-cols-3 gap-3">
                 {businesses.map(b => {
                   const s = series(b)
-                  const planS = sum(s.map(r => r.planS)), act = sum(s.map(r => r.sales)), actP = sum(s.map(r => r.profit)), planP = sum(s.map(r => r.planP))
-                  if (b === UNCLASSIFIED && act === 0) return null
-                  const pct = planS ? Math.min(act / planS, 1.5) : 0
+                  const pS = sum(s.map(r => r.planS)), pC = sum(s.map(r => r.planC)), pP = sum(s.map(r => r.planP))
+                  const aS = sum(s.map(r => r.sales)), aC = sum(s.map(r => r.cost)), aP = sum(s.map(r => r.profit))
+                  if (b === UNCLASSIFIED && aS === 0 && aC === 0) return null
+                  const bar = pS ? Math.min(aS / pS, 1.5) : 0
+                  const rp = rateOf(pP, pS), ra = rateOf(aP, aS)
                   return (
-                    <div key={b}>
-                      <div className="flex flex-wrap items-baseline gap-x-4 text-[13px] mb-1">
-                        <span className="font-semibold text-slate-900 text-[14px]">{b}</span>
-                        <span className="text-slate-600">売上 {formatYen(act)}／計画 {formatYen(planS)}（{formatPercent(rate(act, planS), 1)}）</span>
-                        <span className="text-slate-600">利益 {formatYen(actP)}／計画 {formatYen(planP)}（{formatPercent(rate(actP, planP), 1)}）</span>
+                    <div key={b} className="rounded-lg border border-slate-200 p-3">
+                      <div className="text-[14px] font-semibold text-slate-900 mb-1.5">{b}</div>
+                      <div className="h-2 rounded bg-slate-100 overflow-hidden mb-2">
+                        <div className={`h-full ${bar >= 1 ? 'bg-emerald-600' : 'bg-emerald-400'}`} style={{ width: `${Math.min(bar, 1) * 100}%` }} />
                       </div>
-                      <div className="h-3 rounded bg-slate-100 overflow-hidden">
-                        <div className={`h-full ${pct >= 1 ? 'bg-emerald-600' : 'bg-emerald-400'}`} style={{ width: `${Math.min(pct, 1) * 100}%` }} />
-                      </div>
+                      <table className="w-full text-[12.5px] tabular-nums">
+                        <thead><tr className="text-slate-500"><th className="w-10"></th>{['計画値', '実績値', '差額', '達成度'].map(h => <th key={h} className="text-right font-medium">{h}</th>)}</tr></thead>
+                        <tbody>
+                          {([['売上', pS, aS, false], ['原価', pC, aC, true], ['利益', pP, aP, false]] as const).map(([label, pv, av, costLike]) => (
+                            <tr key={label} className="border-t border-slate-100">
+                              <td className="py-1 text-slate-700">{label}</td>
+                              <td className="text-right">{k(pv)}</td>
+                              <td className="text-right">{k(av)}</td>
+                              <td className={`text-right ${diffCls(av - pv, costLike)}`}>{k(av - pv)}</td>
+                              <td className="text-right">{pct(av, pv)}</td>
+                            </tr>
+                          ))}
+                          <tr className="border-t border-slate-100">
+                            <td className="py-1 text-slate-700">利益率</td>
+                            <td className="text-right">{formatPercent(rp, 1)}</td>
+                            <td className="text-right">{formatPercent(ra, 1)}</td>
+                            <td className="text-right text-slate-600">{ptDiff(ra, rp)}</td>
+                            <td></td>
+                          </tr>
+                        </tbody>
+                      </table>
                     </div>
                   )
                 })}
@@ -326,6 +407,58 @@ function ImportModal({ fy, onClose, onApply }: { fy: number; onClose: () => void
           >{saving ? '保存中…' : '計画に反映する'}</button>
         </div>
       </div>
+    </div>
+  )
+}
+
+type SummaryRow = { label: string; plan: number; act: number; costLike?: boolean; rateBase?: { plan: number; act: number } }
+
+// 「通期」「当月まで」の枠（売上高・売上原価・売上利益・利益率 × 計画・見込・差異・進捗率）
+function SummaryTable({ title, unitNote, heads, rows, empty }: { title: string; unitNote: string; heads: [string, string]; rows: SummaryRow[]; empty?: string }) {
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 p-4">
+      <div className="flex items-baseline gap-2 mb-2">
+        <div className="text-[14px] font-semibold text-slate-900">{title}</div>
+        <div className="text-[12px] text-slate-400">（単位：{unitNote}）</div>
+      </div>
+      {empty ? <div className="text-[13px] text-slate-500 py-3">{empty}</div> : (
+        <table className="w-full text-[13px] tabular-nums">
+          <thead>
+            <tr className="text-slate-500">
+              <th className="w-20"></th>
+              <th className="text-right font-medium">{heads[0]}</th>
+              <th className="text-right font-medium">{heads[1]}</th>
+              <th className="text-right font-medium">計画差異</th>
+              <th className="text-right font-medium">進捗率</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(r => {
+              if (r.rateBase) {
+                const rp = rateOf(r.plan, r.rateBase.plan), ra = rateOf(r.act, r.rateBase.act)
+                return (
+                  <tr key={r.label} className="border-t border-slate-100">
+                    <td className="py-1.5 text-slate-700">{r.label}</td>
+                    <td className="text-right">{formatPercent(rp, 1)}</td>
+                    <td className="text-right font-semibold">{formatPercent(ra, 1)}</td>
+                    <td className="text-right text-slate-600">{ptDiff(ra, rp)}</td>
+                    <td></td>
+                  </tr>
+                )
+              }
+              return (
+                <tr key={r.label} className="border-t border-slate-100">
+                  <td className="py-1.5 text-slate-700">{r.label}</td>
+                  <td className="text-right">{k(r.plan)}</td>
+                  <td className="text-right font-semibold">{k(r.act)}</td>
+                  <td className={`text-right ${diffCls(r.act - r.plan, r.costLike)}`}>{k(r.act - r.plan)}</td>
+                  <td className="text-right">{pct(r.act, r.plan)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
     </div>
   )
 }
