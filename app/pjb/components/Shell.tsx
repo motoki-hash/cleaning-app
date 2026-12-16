@@ -71,6 +71,7 @@ export function NavIcon({ name }: { name: string }) {
     home: <><path d="M3 11l9-8 9 8" /><path d="M5 10v10h14V10" /></>,
     fy: <><path d="M3 20h18" /><path d="M5 16l4-5 4 3 6-8" /><circle cx="19" cy="6" r="1.2" /></>,
     resources: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M17 5.5a3 3 0 0 1 0 5.8M21.5 20c0-2.6-1.4-4.5-3.5-5.5" /></>,
+    shield: <><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></>,
     documents: <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 13h6M9 17h6" /></>,
   }[name] ?? null
   return (

@@ -24,6 +24,19 @@ export const TOP_TABS = [
   { key: 'members', label: 'メンバー', href: '/pjb/members', icon: 'investors' },
 ] as const
 
+// 運営アプリ（別のアプリ）のページ。新しいタブで開く。
+export const EXTERNAL_LINKS = [
+  { key: 'zesei', label: '是正（運営アプリ）', href: 'https://lcm-inspection-site.vercel.app/#/zesei', icon: 'shield' },
+] as const
+
+function ExternalMark() {
+  return (
+    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="ml-auto shrink-0 opacity-60" aria-hidden="true">
+      <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+    </svg>
+  )
+}
+
 export default function TopShell({ active, children }: { active: typeof TOP_TABS[number]['key']; children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -62,6 +75,17 @@ export default function TopShell({ active, children }: { active: typeof TOP_TABS
               {t.label}
             </Link>
           ))}
+          <div className="px-2 mt-4 mb-1 text-[12px] font-medium text-emerald-100/50">運営アプリ</div>
+          {EXTERNAL_LINKS.map(t => (
+            <a
+              key={t.key} href={t.href} target="_blank" rel="noopener noreferrer" title="運営アプリを新しいタブで開きます"
+              className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-[14px] transition-colors text-emerald-50/90 hover:bg-white/10"
+            >
+              <NavIcon name={t.icon} />
+              {t.label}
+              <ExternalMark />
+            </a>
+          ))}
         </nav>
         <MemberChip />
       </aside>
@@ -79,6 +103,14 @@ export default function TopShell({ active, children }: { active: typeof TOP_TABS
             >
               {t.label}
             </Link>
+          ))}
+          {EXTERNAL_LINKS.map(t => (
+            <a
+              key={t.key} href={t.href} target="_blank" rel="noopener noreferrer"
+              className="text-[14px] px-3.5 py-2 rounded-full whitespace-nowrap border bg-white text-slate-600 border-slate-200"
+            >
+              {t.label} ↗
+            </a>
           ))}
         </nav>
       </header>
