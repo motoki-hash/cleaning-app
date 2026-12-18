@@ -10,7 +10,7 @@ import { periodName, periodLabelOf, displayPeriodName } from '@/lib/pjb/periods'
 import { isCommitEnter } from '../../components/ui'
 import {
   FFE_CATEGORIES, FFE_STATUSES, FFE_ORDERERS, FFE_ROOM_COMMON, blankItem, counted, lineIncl, exclOf, sumItems, summarize, warningsFor, investorView,
-  internalCsv, investorCsv, downloadText, missingKeys, completeness, guessVendor, MISSING_LABEL,
+  internalCsv, investorCsv, downloadText, missingKeys, completeness, guessVendor, MISSING_LABEL, payMonthSummary, payMonthLabel, PAY_MONTH_NONE,
   type FfeItem, type FfeSettings, type InvestorMode, type MissingKey,
 } from '@/lib/pjb/ffe'
 import { isProxyItem } from '@/lib/pjb/ffeVendors'
@@ -59,10 +59,10 @@ function DateCell({ value, onCommit }: { value: string | null; onCommit: (v: str
 }
 
 const COLS_ALL: Array<{ k: string; label: string; w: number }> = [
-  { k: 'no', label: 'No', w: 56 }, { k: 'name', label: '商品', w: 320 }, { k: 'room', label: '部屋', w: 116 }, { k: 'maker', label: 'メーカー', w: 116 }, { k: 'model_no', label: '品番', w: 130 }, { k: 'status', label: 'ステータス', w: 104 }, { k: 'orderer', label: '発注者', w: 104 },
+  { k: 'no', label: 'No', w: 78 }, { k: 'name', label: '商品', w: 320 }, { k: 'room', label: '部屋', w: 116 }, { k: 'maker', label: 'メーカー', w: 116 }, { k: 'model_no', label: '品番', w: 130 }, { k: 'status', label: 'ステータス', w: 104 }, { k: 'orderer', label: '発注者', w: 104 },
   { k: 'qty', label: '数量', w: 66 }, { k: 'unit', label: '単価（税込）', w: 108 }, { k: 'incl', label: '合計（税込）', w: 112 },
   { k: 'spec', label: '規格・カラー', w: 160 }, { k: 'vendor', label: '購入先', w: 156 }, { k: 'note', label: '備考', w: 180 }, { k: 'url', label: 'URL', w: 160 }, { k: 'cat', label: 'URL確認日', w: 132 },
-  { k: 'staff', label: '社内発注担当', w: 96 }, { k: 'ordered_at', label: '発注日', w: 132 }, { k: 'want', label: '希望納品日', w: 132 }, { k: 'fixed', label: '確定納品日', w: 132 },
+  { k: 'staff', label: '社内発注担当', w: 96 }, { k: 'ordered_at', label: '発注日', w: 132 }, { k: 'want', label: '希望納品日', w: 132 }, { k: 'fixed', label: '確定納品日', w: 132 }, { k: 'adv', label: '先行納品', w: 84 },
   { k: 'done', label: '完了', w: 52 }, { k: 'pay_method', label: '支払い方法', w: 108 }, { k: 'pay_month', label: '支払月', w: 90 },
   { k: 'ship_to', label: '商品発送先', w: 128 }, { k: 'investor', label: '投資家向け', w: 112 }, { k: 'detail', label: '', w: 92 },
 ]
@@ -71,9 +71,14 @@ const COLS_ALL: Array<{ k: string; label: string; w: number }> = [
 type Preset = 'order' | 'delivery' | 'pay' | 'all'
 const PRESETS: Array<{ k: Preset; label: string; keys: string[] | null }> = [
   { k: 'order', label: '発注作業', keys: ['no', 'name', 'room', 'status', 'orderer', 'qty', 'unit', 'incl', 'vendor', 'url', 'detail'] },
-  { k: 'delivery', label: '納品管理', keys: ['no', 'name', 'room', 'status', 'qty', 'ordered_at', 'want', 'fixed', 'ship_to', 'done', 'detail'] },
+  { k: 'delivery', label: '納品管理', keys: ['no', 'name', 'room', 'status', 'qty', 'ordered_at', 'want', 'fixed', 'adv', 'ship_to', 'done', 'detail'] },
   { k: 'pay', label: '支払', keys: ['no', 'name', 'status', 'incl', 'pay_method', 'pay_month', 'done', 'detail'] },
   { k: 'all', label: 'すべての列', keys: null },
+]
+
+// 表の表示の大きさ（小・標準・大）。この端末に覚えておく
+const SCALES: Array<{ k: 's' | 'm' | 'l'; label: string; zoom: number }> = [
+  { k: 's', label: '小', zoom: 0.8 }, { k: 'm', label: '標準', zoom: 1 }, { k: 'l', label: '大', zoom: 1.2 },
 ]
 
 // 今日の日付（日本時間の端末の日付）。URLを開いた日として記録する
@@ -203,8 +208,8 @@ function Field({ label, need, children }: { label: string; need?: boolean; child
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return <div className="mt-5"><div className="text-[12.5px] font-semibold text-slate-700 mb-2 pb-1 border-b border-slate-100">{title}</div><div className="grid grid-cols-2 gap-x-3 gap-y-2.5">{children}</div></div>
 }
-function DetailPanel({ item: it, warns, hasCheck, hasRoom, hasMaker, hasImg, imgBusy, cats, position, total, onPrev, onNext, onClose, patch, onMove, onRemove, onStatus, onUrl, onImageFile, onImageFromUrl, onImageZoom }: {
-  item: FfeItem; warns?: string[]; hasCheck: boolean; hasRoom: boolean; hasMaker: boolean; hasImg: boolean; imgBusy: boolean; cats: string[]; position: number; total: number
+function DetailPanel({ item: it, warns, hasCheck, hasRoom, hasMaker, hasAdvance, hasImg, imgBusy, cats, position, total, onPrev, onNext, onClose, patch, onMove, onRemove, onStatus, onUrl, onImageFile, onImageFromUrl, onImageZoom }: {
+  item: FfeItem; warns?: string[]; hasCheck: boolean; hasRoom: boolean; hasMaker: boolean; hasAdvance: boolean; hasImg: boolean; imgBusy: boolean; cats: string[]; position: number; total: number
   onImageFile: (f: Blob) => void; onImageFromUrl: () => void; onImageZoom: () => void
   onStatus: (s: string) => void; onUrl: (v: string) => void
   onPrev: () => void; onNext: () => void; onClose: () => void; patch: (p: Partial<FfeItem>) => void; onMove: (d: -1 | 1) => void; onRemove: () => void
@@ -297,6 +302,7 @@ function DetailPanel({ item: it, warns, hasCheck, hasRoom, hasMaker, hasImg, img
         <Group title="発注・納品">
           <Field label="発注日" need={m('ordered_at')}><DateCell value={it.ordered_at} onCommit={v => patch({ ordered_at: v })} /></Field>
           <Field label="商品発送先"><Txt value={it.ship_to} list="ffe-ship" onCommit={v => patch({ ship_to: v })} className={PIN} /></Field>
+          {hasAdvance && <label className="flex items-center gap-2 text-[13px] col-span-2 text-slate-700"><input type="checkbox" checked={!!it.advance_delivery} onChange={e => patch({ advance_delivery: e.target.checked })} />先行納品（本納品より先に届く）</label>}
           <Field label="希望納品日" need={m('want_date')}><DateCell value={it.want_date} onCommit={v => patch({ want_date: v })} /></Field>
           <Field label="確定納品日" need={m('fixed_date')}><DateCell value={it.fixed_date} onCommit={v => patch({ fixed_date: v })} /></Field>
           <label className={`flex items-center gap-2 text-[13px] col-span-2 mt-1 ${m('done') ? 'text-rose-600 font-medium' : 'text-slate-700'}`}><input type="checkbox" checked={it.done} onChange={e => patch({ done: e.target.checked })} />完了（納品・確認まで済んだ）{m('done') ? '（未記入）' : ''}</label>
@@ -339,13 +345,18 @@ export default function FfePage() {
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [needPatch, setNeedPatch] = useState(false)
-  const [view, setView] = useState<'internal' | 'investor'>('internal')
+  const [view, setView] = useState<'internal' | 'investor' | 'advance'>('internal')
   const [cat, setCat] = useState('all')
   const [orderer, setOrderer] = useState('all')
   const [roomF, setRoomF] = useState('all')    // all＝すべて、__none＝未設定
   const [statusF, setStatusF] = useState('all')
   const [q, setQ] = useState('')
   const [warnOnly, setWarnOnly] = useState(false)
+  const [payF, setPayF] = useState('all')                      // 支払月での絞り込み（all＝すべて）
+  const [sel, setSel] = useState<string[]>([])                 // 選んだ品目（まとめて削除などに使う）
+  const [scale, setScaleState] = useState<'s' | 'm' | 'l'>('m')
+  const setScale = (k: 's' | 'm' | 'l') => { setScaleState(k); try { localStorage.setItem('pjb-ffe-scale', k) } catch { /* 保存できなくても動く */ } }
+  useEffect(() => { try { const v = localStorage.getItem('pjb-ffe-scale'); if (v === 's' || v === 'm' || v === 'l') setScaleState(v) } catch { /* 読めなくても動く */ } }, [])
   const [hideDone, setHideDone] = useState(false)
   const [missOnly, setMissOnly] = useState(false)
   const [ask, setAsk] = useState<{ id: string; status: string; keys: MissingKey[] } | null>(null)
@@ -365,7 +376,7 @@ export default function FfePage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [openId])
   const [dialog, setDialog] = useState<'import' | 'copy' | 'template' | 'reflect' | null>(null)
-  const [trash, setTrash] = useState<FfeItem | null>(null)
+  const [trash, setTrash] = useState<FfeItem[] | null>(null)   // 直前に削除した品目（10秒間は元に戻せる）
   // 詳細パネルの外側を押したら閉じる（別の画面が前に出ているときは閉じない）
   const overlayOpen = !!zoomId || !!ask || !!dialog || !!trash
   useEffect(() => {
@@ -421,6 +432,7 @@ export default function FfePage() {
     if (orderer !== 'all' && it.orderer !== orderer) return false
     if (statusF !== 'all' && it.status !== statusF) return false
     if (roomF === '__none' ? !!(it.room ?? '').trim() : roomF !== 'all' && (it.room ?? '').trim() !== roomF) return false
+    if (payF !== 'all' && payMonthLabel(it) !== payF) return false
     if (warnOnly && !warnings.has(it.id)) return false
     if (missOnly && missingKeys(it).length === 0) return false
     if (hideDone && (it.done || it.status === '納品済' || it.status === 'キャンセル')) return false
@@ -429,7 +441,7 @@ export default function FfePage() {
       if (!hay.includes(q.trim().toLowerCase())) return false
     }
     return true
-  }), [ordered, cat, orderer, roomF, statusF, warnOnly, hideDone, missOnly, q, warnings])
+  }), [ordered, cat, orderer, roomF, statusF, payF, warnOnly, hideDone, missOnly, q, warnings])
 
   // ---- 保存系 ----
   const patch = async (itemId: string, p: Partial<FfeItem>) => {
@@ -464,6 +476,7 @@ export default function FfePage() {
   const hasImg = items.length === 0 || 'image_url' in items[0]
   const hasRoom = items.length === 0 || 'room' in items[0]
   const hasMaker = items.length === 0 || 'maker' in items[0]
+  const hasAdvance = items.length === 0 || 'advance_delivery' in items[0]
   const withBusy = async <T,>(itemId: string, fn: () => Promise<T>): Promise<T> => {
     setImgBusy(b => [...b, itemId])
     try { return await fn() } finally { setImgBusy(b => b.filter(x => x !== itemId)) }
@@ -541,15 +554,43 @@ export default function FfePage() {
     setItems(prev => prev.filter(i => i.id !== it.id))
     const { error } = await supabase.from('pjb_ffe_items').delete().eq('id', it.id)
     if (error) { alert(`削除に失敗しました：${error.message}`); load(); return false }
-    setTrash(it)
-    setTimeout(() => setTrash(cur => (cur?.id === it.id ? null : cur)), 10000)
+    setSel(prev => prev.filter(x => x !== it.id))
+    setTrash([it])
+    setTimeout(() => setTrash(cur => (cur && cur.length === 1 && cur[0].id === it.id ? null : cur)), 10000)
     return true
+  }
+  // 選んだ品目をまとめて削除する（10秒間は「元に戻す」で戻せる）
+  const removeMany = async (ids: string[]) => {
+    const list = items.filter(i => ids.includes(i.id))
+    if (list.length === 0) return
+    if (!confirm(`選んだ ${list.length}件の品目を削除しますか？\n（削除後10秒間は「元に戻す」で戻せます）`)) return
+    setItems(prev => prev.filter(i => !ids.includes(i.id)))
+    setSel([])
+    let error: { message: string } | null = null
+    for (let k = 0; k < list.length && !error; k += 100) {   // 100件ずつ（一度に多いと、リクエストが長くなりすぎる）
+      error = (await supabase.from('pjb_ffe_items').delete().in('id', list.slice(k, k + 100).map(i => i.id))).error
+    }
+    if (error) { alert(`削除に失敗しました：${error.message}`); load(); return }
+    if (openId && ids.includes(openId)) setOpenId(null)
+    setTrash(list)
+    setTimeout(() => setTrash(cur => (cur === list ? null : cur)), 10000)
+  }
+  // 選んだ品目の「先行納品」を、まとめて付ける・外す
+  const setAdvanceMany = async (ids: string[], on: boolean) => {
+    if (ids.length === 0) return
+    setItems(prev => prev.map(i => ids.includes(i.id) ? { ...i, advance_delivery: on } : i))
+    let error: { message: string } | null = null
+    for (let k = 0; k < ids.length && !error; k += 100) {
+      error = (await supabase.from('pjb_ffe_items').update({ advance_delivery: on, updated_at: new Date().toISOString() }).in('id', ids.slice(k, k + 100))).error
+    }
+    if (error) { alert(`保存に失敗しました：${error.message}`); load(); return }
+    say(on ? `${ids.length}件を「先行納品」にしました` : `${ids.length}件を「先行納品」から外しました`)
   }
   const undoRemove = async () => {
     if (!trash) return
     const { error } = await supabase.from('pjb_ffe_items').insert(trash)
     if (error) { alert(`元に戻せませんでした：${error.message}`); return }
-    setItems(prev => [...prev, trash])
+    setItems(prev => [...prev, ...trash])
     setTrash(null)
   }
 
@@ -594,7 +635,7 @@ export default function FfePage() {
 
   const exportCsv = () => {
     const nm = project ? displayPeriodName(project) : 'FFE'
-    if (view === 'internal') downloadText(`FFE発注リスト_${nm}_社内用.csv`, internalCsv(ordered))
+    if (view !== 'investor') downloadText(`FFE発注リスト_${nm}_社内用.csv`, internalCsv(ordered))
     else downloadText(`FFE発注リスト_${nm}_投資家用.csv`, investorCsv(ordered, iv))
   }
 
@@ -605,7 +646,7 @@ export default function FfePage() {
   const hasCheck = items.length === 0 || 'checked_at' in items[0]
   const missingImages = items.filter(i => !i.image_url && autoFetchable(i.url)).length   // 自動で取れる（Amazon以外でURLがある）画像なしの品目
   const presetKeys = PRESETS.find(p => p.k === preset)?.keys ?? COLS_ALL.map(c => c.k)
-  const COLS = COLS_ALL.filter(c => presetKeys.includes(c.k) && (hasCheck || c.k !== 'cat') && (hasRoom || c.k !== 'room') && (hasMaker || (c.k !== 'maker' && c.k !== 'model_no')))
+  const COLS = COLS_ALL.filter(c => presetKeys.includes(c.k) && (hasCheck || c.k !== 'cat') && (hasRoom || c.k !== 'room') && (hasMaker || (c.k !== 'maker' && c.k !== 'model_no')) && (hasAdvance || c.k !== 'adv'))
 
   if (needPatch) {
     return (
@@ -622,6 +663,10 @@ export default function FfePage() {
   const cats = Array.from(new Set([...FFE_CATEGORIES, ...items.map(i => i.category)]))
   const warnCount = warnings.size
   const comp = completeness(items)
+  const selIds = sel.filter(x => items.some(i => i.id === x))
+  const paySum = payMonthSummary(items)
+  const proxyItems = items.filter(i => counted(i) && isProxyItem(i))
+  const proxyTotal = sumItems(proxyItems)
   const iMap = new Map(iv.lines.map(l => [l.id, l]))
   const openItem = openId ? items.find(i => i.id === openId) ?? null : null
 
@@ -631,10 +676,17 @@ export default function FfePage() {
     const sub = [it.spec, it.color, preset !== 'all' ? it.note : ''].filter(Boolean).join(' ・ ')
     switch (k) {
       case 'no':
-        return <td key={k} onClick={() => setOpenId(it.id)} title={warn?.join('\n')} className={`sticky left-0 z-[1] ${base} px-2 text-center text-[12px] cursor-pointer ${warn ? 'text-amber-600 font-bold' : 'text-slate-400'}`}>{warn ? '⚠ ' : ''}{numberOf.get(it.id)}</td>
+        return (
+          <td key={k} title={warn?.join('\n')} className={`sticky left-0 z-[1] ${base} px-1 text-[12px] ${warn ? 'text-amber-600 font-bold' : 'text-slate-400'}`}>
+            <div className="flex items-center justify-center gap-1">
+              <input type="checkbox" checked={sel.includes(it.id)} onChange={e => setSel(prev => e.target.checked ? [...prev, it.id] : prev.filter(x => x !== it.id))} aria-label="この品目を選ぶ" className="shrink-0" />
+              <span onClick={() => setOpenId(it.id)} className="cursor-pointer min-w-[26px] text-center">{warn ? '⚠' : ''}{numberOf.get(it.id)}</span>
+            </div>
+          </td>
+        )
       case 'name':
         return (
-          <td key={k} className={`sticky left-[56px] z-[1] ${base} border-r border-r-slate-100`}>
+          <td key={k} className={`sticky left-[78px] z-[1] ${base} border-r border-r-slate-100`}>
             <div className="flex items-center gap-1.5 pl-1.5">
             {hasImg && <Thumb url={it.image_url} busy={imgBusy.includes(it.id)} onClick={() => it.image_url ? setZoomId(it.id) : setOpenId(it.id)} />}
             <div className="min-w-0 flex-1">
@@ -691,6 +743,7 @@ export default function FfePage() {
       case 'ordered_at': return <td key={k} className={base}><DateCell value={it.ordered_at} onCommit={v => patch(it.id, { ordered_at: v })} /></td>
       case 'want': return <td key={k} className={base}><DateCell value={it.want_date} onCommit={v => patch(it.id, { want_date: v })} /></td>
       case 'fixed': return <td key={k} className={base}><DateCell value={it.fixed_date} onCommit={v => patch(it.id, { fixed_date: v })} /></td>
+      case 'adv': return <td key={k} className={`${base} text-center`}><input type="checkbox" checked={!!it.advance_delivery} onChange={e => patch(it.id, { advance_delivery: e.target.checked })} aria-label="先行納品" /></td>
       case 'done': return <td key={k} className={`${base} text-center`}><input type="checkbox" checked={it.done} onChange={e => patch(it.id, { done: e.target.checked })} /></td>
       case 'pay_method': return <td key={k} className={base}><Txt value={it.pay_method} list="ffe-pay" onCommit={v => patch(it.id, { pay_method: v })} /></td>
       case 'pay_month': return <td key={k} className={base}><Txt value={it.pay_month} onCommit={v => patch(it.id, { pay_month: v })} /></td>
@@ -716,14 +769,32 @@ export default function FfePage() {
 
   const renderInternal = () => {
     const groups = groupByCategory(filtered)
+    const zoom = SCALES.find(x => x.k === scale)?.zoom ?? 1
     return (
+      <>
+      {selIds.length > 0 && (
+        <div className="sticky top-0 z-[5] mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-slate-800 text-white text-[13px] px-3 py-2">
+          <span className="font-semibold">{selIds.length}件を選択中</span>
+          <button onClick={() => removeMany(selIds)} className="px-3 py-1 rounded-md bg-rose-600 hover:bg-rose-500 font-medium">選んだ品目を削除</button>
+          {hasAdvance && <button onClick={() => setAdvanceMany(selIds, true)} className="px-3 py-1 rounded-md bg-white/15 hover:bg-white/25">先行納品にする</button>}
+          {hasAdvance && <button onClick={() => setAdvanceMany(selIds, false)} className="px-3 py-1 rounded-md bg-white/15 hover:bg-white/25">先行納品から外す</button>}
+          <button onClick={() => setSel([])} className="ml-auto underline text-white/80">選択を解除</button>
+        </div>
+      )}
       <div className="overflow-auto max-h-[72vh] rounded-xl border border-slate-200 bg-white shadow-sm">
-        <table className="text-[13px] border-separate border-spacing-0" style={{ tableLayout: 'fixed', width: COLS.reduce((s, c) => s + c.w, 0) }}>
+        <table className="text-[13px] border-separate border-spacing-0" style={{ tableLayout: 'fixed', width: COLS.reduce((s, c) => s + c.w, 0), zoom }}>
           <colgroup>{COLS.map(c => <col key={c.k} style={{ width: c.w }} />)}</colgroup>
           <thead>
             <tr>
               {COLS.map(c => (
-                <th key={c.k} className={`sticky top-0 bg-slate-50 text-slate-500 text-[12px] font-medium text-left px-2 py-2.5 whitespace-nowrap border-b border-slate-200 ${['qty', 'unit', 'incl'].includes(c.k) ? '!text-right' : ''} ${c.k === 'no' ? 'left-0 z-[4]' : c.k === 'name' ? 'left-[56px] z-[4]' : 'z-[3]'}`}>{c.label}</th>
+                <th key={c.k} className={`sticky top-0 bg-slate-50 text-slate-500 text-[12px] font-medium text-left px-2 py-2.5 whitespace-nowrap border-b border-slate-200 ${['qty', 'unit', 'incl'].includes(c.k) ? '!text-right' : ''} ${c.k === 'no' ? 'left-0 z-[4]' : c.k === 'name' ? 'left-[78px] z-[4]' : 'z-[3]'}`}>
+                  {c.k === 'no' ? (
+                    <div className="flex items-center justify-center gap-1">
+                      <input type="checkbox" checked={filtered.length > 0 && filtered.every(i => sel.includes(i.id))} onChange={e => setSel(e.target.checked ? filtered.map(i => i.id) : [])} aria-label="表示中の品目をすべて選ぶ" />
+                      <span>No</span>
+                    </div>
+                  ) : c.label}
+                </th>
               ))}
             </tr>
           </thead>
@@ -738,6 +809,7 @@ export default function FfePage() {
                   <tr>
                     <td colSpan={COLS.length} className="bg-slate-100 px-2 py-2 border-b border-slate-200">
                       <div className="sticky left-2 inline-flex items-center gap-3 flex-wrap">
+                        <input type="checkbox" checked={g.items.length > 0 && g.items.every(i => sel.includes(i.id))} onChange={e => setSel(prev => e.target.checked ? Array.from(new Set([...prev, ...g.items.map(i => i.id)])) : prev.filter(x => !g.items.some(i => i.id === x)))} aria-label={`${g.category}の品目をすべて選ぶ`} />
                         <button onClick={() => setCollapsed(c => isCollapsed ? c.filter(x => x !== g.category) : [...c, g.category])} className="text-[14px] font-semibold text-slate-800 hover:text-slate-600" title="開閉">
                           {isCollapsed ? '▸' : '▾'} {g.category}
                         </button>
@@ -782,6 +854,54 @@ export default function FfePage() {
             {filtered.length === 0 && <tr><td colSpan={COLS.length} className="px-4 py-8 text-center text-slate-400">該当する品目がありません</td></tr>}
           </tbody>
         </table>
+      </div>
+      </>
+    )
+  }
+
+  // ---- 先行納品の一覧（先行納品の印が付いた品目だけ。納品日の早い順）----
+  const renderAdvance = () => {
+    const list = ordered.filter(i => i.advance_delivery && counted(i))
+      .sort((a, b) => (a.fixed_date || a.want_date || '9999').localeCompare(b.fixed_date || b.want_date || '9999') || a.sort_order - b.sort_order)
+    const total = sumItems(list)
+    return (
+      <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-auto">
+        <div className="flex flex-wrap items-baseline gap-3 px-4 py-3 border-b border-slate-100">
+          <div className="text-[15px] font-semibold text-slate-800">先行納品リスト</div>
+          <div className="text-[12.5px] text-slate-500">{list.length}品目 ／ 税込 {formatYen(total.incl)} ／ 税別 {formatYen(total.excl)}</div>
+          <div className="text-[12px] text-slate-400 ml-auto">品目に印を付けるには、「社内用」で品目を選んで「先行納品にする」を押すか、「納品管理」の列の「先行納品」にチェックを入れます</div>
+        </div>
+        {!hasAdvance ? (
+          <div className="px-4 py-8 text-center text-[13.5px] text-amber-800">先行納品の印を使うには、<code className="px-1 bg-amber-50 rounded">supabase-pj-budget-patch-053.sql</code> を Supabase で実行してください。</div>
+        ) : list.length === 0 ? (
+          <div className="px-4 py-8 text-center text-[13.5px] text-slate-500">先行納品の品目は、まだありません。</div>
+        ) : (
+          <table className="w-full text-[13px] min-w-[860px]">
+            <thead>
+              <tr className="text-slate-500 text-[12px] bg-slate-50">
+                <th className="text-left font-medium px-3 py-2">項目</th><th className="text-left font-medium px-3 py-2">アイテム</th>
+                <th className="text-right font-medium px-3 py-2">数量</th><th className="text-left font-medium px-3 py-2">配送情報（商品発送先）</th>
+                <th className="text-left font-medium px-3 py-2">納品日</th><th className="text-left font-medium px-3 py-2">ステータス</th><th />
+              </tr>
+            </thead>
+            <tbody>
+              {list.map(it => (
+                <tr key={it.id} className="border-t border-slate-100 align-top">
+                  <td className="px-3 py-2 text-slate-600">{it.category}{it.section ? <div className="text-[11.5px] text-slate-400">{it.section}</div> : null}</td>
+                  <td className="px-3 py-2"><span className="font-medium text-slate-900">{it.name || '（商品名なし）'}</span>{[it.spec, it.color].filter(Boolean).length > 0 && <div className="text-[11.5px] text-slate-400">{[it.spec, it.color].filter(Boolean).join(' ・ ')}</div>}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{it.qty}</td>
+                  <td className="px-3 py-2 text-slate-600">{it.ship_to || <span className="text-slate-300">—</span>}</td>
+                  <td className="px-3 py-2 tabular-nums">{it.fixed_date ? <>{ymd(it.fixed_date)}<span className="ml-1 text-[11px] text-emerald-700">確定</span></> : it.want_date ? <>{ymd(it.want_date)}<span className="ml-1 text-[11px] text-slate-400">希望</span></> : <span className="text-slate-300">未定</span>}</td>
+                  <td className="px-3 py-2"><span className={`text-[12px] rounded-full px-2 py-0.5 ${STATUS_CLS[it.status] ?? 'bg-slate-100 text-slate-700'}`}>{it.status}</span></td>
+                  <td className="px-3 py-2 text-right whitespace-nowrap">
+                    <button onClick={() => setOpenId(it.id)} className="text-[12px] px-2.5 py-1 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">詳細 ›</button>
+                    <button onClick={() => patch(it.id, { advance_delivery: false })} className="ml-1.5 text-[12px] px-2.5 py-1 rounded-lg border border-slate-200 text-slate-500 hover:text-rose-600">外す</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     )
   }
@@ -842,7 +962,7 @@ export default function FfePage() {
     </div>
   )
 
-  const printGroups = groupByCategory(view === 'internal' ? ordered : ordered.filter(i => iMap.has(i.id)))
+  const printGroups = groupByCategory(view !== 'investor' ? ordered : ordered.filter(i => iMap.has(i.id)))
   const ymd = (d: string | null) => (d ? d.replaceAll('-', '/') : '未定')
 
   return (
@@ -862,6 +982,7 @@ export default function FfePage() {
           <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden bg-white text-[13.5px]">
             <button onClick={() => setView('internal')} className={`px-3.5 py-2 ${view === 'internal' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>社内用</button>
             <button onClick={() => setView('investor')} className={`px-3.5 py-2 ${view === 'investor' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`}>投資家用</button>
+            <button onClick={() => setView('advance')} className={`px-3.5 py-2 ${view === 'advance' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-50'}`} title="先行納品の品目だけの一覧">先行納品{hasAdvance ? ` ${items.filter(i => i.advance_delivery && counted(i)).length}` : ''}</button>
           </div>
           <button onClick={() => setDialog('import')} className="text-[13.5px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">スプレッドシートから取り込む</button>
           <button onClick={() => setDialog('template')} className="text-[13.5px] px-3 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50">雛形から入れる</button>
@@ -881,6 +1002,7 @@ export default function FfePage() {
         {!hasCheck && <div className="mb-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[13px] px-3 py-2">「URL確認日」の欄を使うには、<code className="px-1 bg-white rounded">supabase-pj-budget-patch-029.sql</code> を Supabase で実行してください。</div>}
         {!hasMaker && <div className="mb-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[13px] px-3 py-2">「メーカー」「品番」の列を使うには、<code className="px-1 bg-white rounded">supabase-pj-budget-patch-033.sql</code> を Supabase で実行してください。</div>}
         {!hasRoom && <div className="mb-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[13px] px-3 py-2">「部屋」の列を使うには、<code className="px-1 bg-white rounded">supabase-pj-budget-patch-032.sql</code> を Supabase で実行してください。</div>}
+        {!hasAdvance && <div className="mb-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[13px] px-3 py-2">「先行納品」の印を使うには、<code className="px-1 bg-white rounded">supabase-pj-budget-patch-053.sql</code> を Supabase で実行してください。</div>}
         {!hasImg && <div className="mb-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[13px] px-3 py-2">商品画像を使うには、<code className="px-1 bg-white rounded">supabase-pj-budget-patch-031.sql</code> を Supabase で実行してください。</div>}
         {imgReport.length > 0 && (
           <div className="mb-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[13px] px-3 py-2">
@@ -892,7 +1014,7 @@ export default function FfePage() {
         {msg && <div className="mb-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[13px] px-3 py-2">{msg}</div>}
         {trash && (
           <div className="mb-3 rounded-lg bg-slate-800 text-white text-[13px] px-3 py-2 flex items-center gap-3">
-            「{trash.name || '（商品名なし）'}」を削除しました
+            {trash.length > 1 ? `${trash.length}件の品目を削除しました` : `「${trash[0].name || '（商品名なし）'}」を削除しました`}
             <button onClick={undoRemove} className="underline">元に戻す</button>
           </div>
         )}
@@ -912,11 +1034,37 @@ export default function FfePage() {
 
         {view === 'internal' ? (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mb-3">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 mb-3">
               <Card title="原価合計" m={summary.total} sub={`${items.filter(counted).length}品目（キャンセルを除く）`} />
               <Card title="BNS手配FFE" m={summary.bns} />
               <Card title="デザイナー手配" m={summary.designer} sub="発注者が「デザイナー」の品目" />
               <Card title="分離発注" m={summary.separate} />
+              <Card title="セカイズ代理発注の総額" m={proxyTotal} sub={`${proxyItems.length}品目（発注者か購入先がセカイズ）`} />
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-3 mb-3">
+              <div className="flex flex-wrap items-baseline gap-2 mb-1">
+                <div className="text-[13px] font-semibold text-slate-700">支払月ごとの合計（税込）</div>
+                <div className="text-[11.5px] text-slate-400">「発注済み」＝ステータスが発注済・納品済／「未発注」＝未選定・選定済・保留（キャンセルは入りません）。行を押すと、その支払月の品目だけを表示します</div>
+              </div>
+              {paySum.rows.length === 0 ? <div className="text-[13px] text-slate-400 py-2">品目がありません</div> : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[13px] min-w-[560px]">
+                    <thead><tr className="text-slate-400 text-[12px]"><th className="text-left font-normal">支払月</th><th className="text-right font-normal">品目</th><th className="text-right font-normal">合計</th><th className="text-right font-normal">うち発注済み</th><th className="text-right font-normal">うち未発注</th></tr></thead>
+                    <tbody>
+                      {paySum.rows.map(r => (
+                        <tr key={r.label} onClick={() => setPayF(payF === r.label ? 'all' : r.label)} className={`border-t border-slate-100 cursor-pointer hover:bg-slate-50 ${payF === r.label ? 'bg-sky-50' : ''}`}>
+                          <td className={`py-1 ${r.label === PAY_MONTH_NONE ? 'text-slate-400' : ''}`}>{r.label}</td>
+                          <td className="text-right tabular-nums">{r.count}</td>
+                          <td className="text-right tabular-nums font-medium">{formatYen(r.incl)}</td>
+                          <td className="text-right tabular-nums text-amber-800">{formatYen(r.ordered)}</td>
+                          <td className="text-right tabular-nums text-slate-500">{formatYen(r.unordered)}</td>
+                        </tr>
+                      ))}
+                      <tr className="border-t border-slate-300 font-semibold"><td className="py-1">合計</td><td className="text-right tabular-nums">{paySum.total.count}</td><td className="text-right tabular-nums">{formatYen(paySum.total.incl)}</td><td className="text-right tabular-nums text-amber-800">{formatYen(paySum.total.ordered)}</td><td className="text-right tabular-nums text-slate-500">{formatYen(paySum.total.unordered)}</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-3 mb-3 grid gap-4 md:grid-cols-2">
               <div>
@@ -955,7 +1103,7 @@ export default function FfePage() {
               </div>
             </div>
           </>
-        ) : (
+        ) : view === 'investor' ? (
           <div className="mb-3 grid gap-2.5 lg:grid-cols-[1fr_auto]">
             <div className="rounded-xl border border-slate-200 bg-white p-3 text-[13px] text-slate-600 leading-relaxed">
               社内の金額は一切変わりません。「見せない」にした品目（{ordered.filter(i => i.investor_mode === 'hide' && counted(i)).length}件・計 {formatYen(iv.hiddenTotal)}）は表に出さず、その金額を「表示」の品目の単価に、金額の大きさに応じて上乗せしています。
@@ -971,7 +1119,7 @@ export default function FfePage() {
               </div>
             </div>
           </div>
-        )}
+        ) : null}
 
         {view === 'internal' && (
           <div className="flex flex-wrap items-center gap-2 mb-2">
@@ -998,8 +1146,9 @@ export default function FfePage() {
             </select>
             <input value={q} onChange={e => setQ(e.target.value)} placeholder="商品名・購入先などで検索" className="text-[13px] border border-slate-300 rounded-lg px-3 py-1.5 bg-white w-60" />
             <button onClick={() => setHideDone(v => !v)} className={`text-[13px] px-3 py-1.5 rounded-lg border ${hideDone ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-600 border-slate-300'}`} title="納品済・完了・キャンセルの行を隠します">未完了のみ</button>
-            {(cat !== 'all' || orderer !== 'all' || roomF !== 'all' || statusF !== 'all' || q || warnOnly || hideDone || missOnly) && (
-              <button onClick={() => { setCat('all'); setOrderer('all'); setRoomF('all'); setStatusF('all'); setQ(''); setWarnOnly(false); setHideDone(false); setMissOnly(false) }} className="text-[13px] text-blue-600 underline">絞り込みを解除</button>
+            {payF !== 'all' && <span className="text-[13px] px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-800">支払月：{payF}</span>}
+            {(cat !== 'all' || orderer !== 'all' || roomF !== 'all' || statusF !== 'all' || payF !== 'all' || q || warnOnly || hideDone || missOnly) && (
+              <button onClick={() => { setCat('all'); setOrderer('all'); setRoomF('all'); setStatusF('all'); setPayF('all'); setQ(''); setWarnOnly(false); setHideDone(false); setMissOnly(false) }} className="text-[13px] text-blue-600 underline">絞り込みを解除</button>
             )}
           </div>
         )}
@@ -1011,6 +1160,10 @@ export default function FfePage() {
               <button key={pr.k} onClick={() => setPreset(pr.k)} className={`text-[13px] px-3 py-1.5 rounded-full border ${preset === pr.k ? 'bg-emerald-800 text-white border-emerald-800' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}>{pr.label}</button>
             ))}
             <span className="text-[12px] text-slate-400 ml-1">行の「詳細 ›」で、すべての項目を編集できます</span>
+            <span className="text-[12.5px] text-slate-500 ml-auto mr-1">表の大きさ</span>
+            {SCALES.map(sc => (
+              <button key={sc.k} onClick={() => setScale(sc.k)} className={`text-[13px] px-3 py-1.5 rounded-full border ${scale === sc.k ? 'bg-emerald-800 text-white border-emerald-800' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}>{sc.label}</button>
+            ))}
           </div>
         )}
 
@@ -1022,21 +1175,21 @@ export default function FfePage() {
               {FFE_CATEGORIES.map(c => <button key={c} onClick={() => addItem(c, '')} className="text-[13px] px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50">＋ {c}</button>)}
             </div>
           </div>
-        ) : view === 'internal' ? renderInternal() : renderInvestor()}
+        ) : view === 'advance' ? renderAdvance() : view === 'internal' ? renderInternal() : renderInvestor()}
         <p className="text-[12px] text-slate-400 mt-2">金額は税込の単価を入力します。税別は「合計（税込）÷1.1」を1行ずつ四捨五入、全体の合計は行の合計を足し上げています。キャンセルの品目は合計に入りません。URLの「↗」を押すと、その日が「URL確認日」に自動で入ります。サイトで見た最新の金額は、そのまま「単価」に入力してください。</p>
       </div>
 
       {/* 印刷／PDF */}
       <div className="hidden print:block text-slate-900 text-[10px]">
-        <div className="bg-[#1b3350] text-white px-3 py-2 text-[16px] font-bold">FFE・OSE発注リスト｜{projName}{view === 'internal' ? '（社内用）' : ''}</div>
+        <div className="bg-[#1b3350] text-white px-3 py-2 text-[16px] font-bold">FFE・OSE発注リスト｜{projName}{view !== 'investor' ? '（社内用）' : ''}</div>
         <div className="flex gap-6 px-1 py-1.5 text-[10.5px]">
           <span>納品日：{ymd(settings.delivery_date)}</span><span>発注リストFIX期限：{ymd(settings.fix_deadline)}</span>
-          <span className="ml-auto font-semibold">合計 税込 {formatYen(view === 'internal' ? summary.total.incl : iv.investorTotal)} ／ 税別 {formatYen(view === 'internal' ? summary.total.excl : iv.excl)}</span>
+          <span className="ml-auto font-semibold">合計 税込 {formatYen(view !== 'investor' ? summary.total.incl : iv.investorTotal)} ／ 税別 {formatYen(view !== 'investor' ? summary.total.excl : iv.excl)}</span>
         </div>
         <table className="w-full border-collapse">
           <thead>
             <tr className="bg-slate-200 text-[9.5px]">
-              {(view === 'internal'
+              {(view !== 'investor'
                 ? ['No', '商品', '規格・カラー', '数量', '単価（税込）', '合計（税込）', '発注者', '購入先', 'ステータス', '納品日', '備考']
                 : ['No', '商品', '規格・カラー', '数量', '単価（税込）', '合計（税込）', '合計（税別）']
               ).map(h => <th key={h} className="border border-slate-400 px-1 py-0.5 font-semibold">{h}</th>)}
@@ -1044,8 +1197,8 @@ export default function FfePage() {
           </thead>
           <tbody>
             {printGroups.map(g => {
-              const span = view === 'internal' ? 11 : 7
-              const sub = view === 'internal' ? sumItems(g.items) : g.items.reduce((s, i) => ({ incl: s.incl + (iMap.get(i.id)?.incl ?? 0), excl: s.excl + (iMap.get(i.id)?.excl ?? 0) }), { incl: 0, excl: 0 })
+              const span = view !== 'investor' ? 11 : 7
+              const sub = view !== 'investor' ? sumItems(g.items) : g.items.reduce((s, i) => ({ incl: s.incl + (iMap.get(i.id)?.incl ?? 0), excl: s.excl + (iMap.get(i.id)?.excl ?? 0) }), { incl: 0, excl: 0 })
               let prev: string | null = null
               return (
                 <Fragment key={g.category}>
@@ -1063,7 +1216,7 @@ export default function FfePage() {
                           <td className="border border-slate-300 px-1 font-medium">{it.name}</td>
                           <td className="border border-slate-300 px-1">{[it.spec, it.color].filter(Boolean).join(' ')}</td>
                           <td className="border border-slate-300 px-1 text-right">{it.qty}</td>
-                          {view === 'internal' ? (
+                          {view !== 'investor' ? (
                             <>
                               <td className="border border-slate-300 px-1 text-right">{formatYen(it.unit_price)}</td>
                               <td className="border border-slate-300 px-1 text-right font-semibold">{counted(it) ? formatYen(incl) : '—'}</td>
@@ -1089,14 +1242,14 @@ export default function FfePage() {
             })}
           </tbody>
         </table>
-        {view === 'internal' && settings.notes.trim() && (
+        {view !== 'investor' && settings.notes.trim() && (
           <div className="mt-2 border border-slate-300 bg-slate-50 px-2 py-1.5 whitespace-pre-wrap"><b>要確認事項</b>{'\n'}{settings.notes}</div>
         )}
       </div>
 
       {openItem && (
         <DetailPanel
-          item={openItem} warns={warnings.get(openItem.id)} hasCheck={hasCheck} hasRoom={hasRoom} hasMaker={hasMaker} hasImg={hasImg} imgBusy={imgBusy.includes(openItem.id)} cats={cats}
+          item={openItem} warns={warnings.get(openItem.id)} hasCheck={hasCheck} hasRoom={hasRoom} hasMaker={hasMaker} hasAdvance={hasAdvance} hasImg={hasImg} imgBusy={imgBusy.includes(openItem.id)} cats={cats}
           onImageFile={f => putImage(openItem, f)} onImageFromUrl={() => fetchImage(openItem)} onImageZoom={() => setZoomId(openItem.id)}
           position={filtered.findIndex(i => i.id === openItem.id)} total={filtered.length}
           onPrev={() => { const k = filtered.findIndex(i => i.id === openItem.id); if (k > 0) setOpenId(filtered[k - 1].id) }}

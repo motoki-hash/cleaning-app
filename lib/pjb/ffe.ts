@@ -51,6 +51,7 @@ export type FfeItem = {
   maker?: string                  // メーカー（SQLパッチ033）
   model_no?: string               // 品番（SQLパッチ033）
   room?: string                   // どの部屋の品目か。「共通」＝全部屋共通、空＝未設定（SQLパッチ032）
+  advance_delivery?: boolean      // 先行納品の品目か（SQLパッチ053）。本納品より先に届くもの
   checked_at?: string | null      // URLを開いた日（URLの「↗」を押すと、その日付が自動で入る。SQLパッチ029）
 }
 
@@ -103,19 +104,66 @@ export function summarize(items: FfeItem[]) {
   return { bns: by('bns'), designer: by('designer'), separate: by('separate'), total: sumItems(items), categories: [...categories, ...extraCats] }
 }
 
+// ---- 支払月ごとの合計（税込）。「発注済み」＝発注済＋納品済、「未発注」＝未選定・選定済・保留。キャンセルは入れない ----
+export type PayMonthRow = { label: string; count: number; incl: number; ordered: number; unordered: number }
+export const PAY_MONTH_NONE = '（支払月 未設定）'
+const ORDERED_STATUSES = ['発注済', '納品済']
+export function payMonthLabel(it: Pick<FfeItem, 'pay_month'>): string {
+  return (it.pay_month ?? '').normalize('NFKC').trim() || PAY_MONTH_NONE
+}
+// 支払月の文字（「11月」「2026/11」「2026年11月」）から、並べ替えの目安（年×12+月、年がなければ月だけ）を取る
+function monthParts(label: string): { y: number | null; m: number } | null {
+  const a = label.match(/(\d{4})\s*[\/\-.年]\s*(\d{1,2})/)
+  if (a && +a[2] >= 1 && +a[2] <= 12) return { y: +a[1], m: +a[2] }
+  const b = label.match(/(\d{1,2})\s*月/)
+  if (b && +b[1] >= 1 && +b[1] <= 12) return { y: null, m: +b[1] }
+  return null
+}
+export function payMonthSummary(items: FfeItem[]): { rows: PayMonthRow[]; total: PayMonthRow } {
+  const map = new Map<string, PayMonthRow>()
+  for (const it of items) {
+    if (!counted(it)) continue
+    const label = payMonthLabel(it)
+    const r = map.get(label) ?? { label, count: 0, incl: 0, ordered: 0, unordered: 0 }
+    const v = lineIncl(it)
+    r.count++; r.incl += v
+    if (ORDERED_STATUSES.includes(it.status)) r.ordered += v; else r.unordered += v
+    map.set(label, r)
+  }
+  const all = Array.from(map.values())
+  const parsed = all.map(r => ({ r, p: r.label === PAY_MONTH_NONE ? null : monthParts(r.label) }))
+  const dated = parsed.filter(x => x.p)
+  let order: Array<(typeof parsed)[number]> = []
+  if (dated.length > 0 && dated.every(x => x.p!.y !== null)) {
+    order = dated.sort((a, b) => (a.p!.y! * 12 + a.p!.m) - (b.p!.y! * 12 + b.p!.m))
+  } else if (dated.length > 0) {
+    // 年がないときは、月の並びで最も大きく空いている所の次から並べる（例：6〜12月、1月 → 6,7,…,12,1）
+    const ms = Array.from(new Set(dated.map(x => x.p!.m))).sort((a, b) => a - b)
+    let start = ms[0], best = -1
+    ms.forEach((m, i) => { const prev = ms[(i + ms.length - 1) % ms.length]; const gap = (m - prev + 12) % 12 || 12; if (ms.length > 1 && gap > best) { best = gap; start = m } })
+    const rank = (m: number) => (m - start + 12) % 12
+    order = dated.sort((a, b) => rank(a.p!.m) - rank(b.p!.m))
+  }
+  const others = parsed.filter(x => !x.p && x.r.label !== PAY_MONTH_NONE).sort((a, b) => a.r.label.localeCompare(b.r.label, 'ja'))
+  const none = parsed.filter(x => x.r.label === PAY_MONTH_NONE)
+  const rows = [...order, ...others, ...none].map(x => x.r)
+  const total = rows.reduce((t, r) => ({ ...t, count: t.count + r.count, incl: t.incl + r.incl, ordered: t.ordered + r.ordered, unordered: t.unordered + r.unordered }), { label: '合計', count: 0, incl: 0, ordered: 0, unordered: 0 })
+  return { rows, total }
+}
+
 // ---- 記入漏れ（進み具合ごとに、必要な項目を決める）----
 export type MissingKey = 'name' | 'orderer' | 'qty' | 'unit_price' | 'vendor' | 'url' | 'ordered_at' | 'want_date' | 'fixed_date' | 'done' | 'pay_method' | 'pay_month'
 export const MISSING_LABEL: Record<MissingKey, string> = {
   name: '商品名', orderer: '発注者', qty: '数量', unit_price: '単価', vendor: '購入先', url: 'URL', ordered_at: '発注日',
   want_date: '希望納品日', fixed_date: '確定納品日', done: '完了チェック', pay_method: '支払い方法', pay_month: '支払月',
 }
-// ステータスごとの必須項目（保留・キャンセルは対象外）
+// ステータスごとの必須項目（保留・キャンセルは対象外）。URL・希望納品日は、必須にしない（配送料などURLのない品目があるため）
 export function requiredKeys(it: Pick<FfeItem, 'status'>): MissingKey[] {
   switch (it.status) {
     case 'キャンセル': case '保留': return []
-    case '選定済': return ['name', 'orderer', 'qty', 'unit_price', 'vendor', 'url']
-    case '発注済': return ['name', 'orderer', 'qty', 'unit_price', 'vendor', 'url', 'ordered_at', 'want_date']
-    case '納品済': return ['name', 'orderer', 'qty', 'unit_price', 'vendor', 'url', 'ordered_at', 'fixed_date', 'done', 'pay_method', 'pay_month']
+    case '選定済': return ['name', 'orderer', 'qty', 'unit_price', 'vendor']
+    case '発注済': return ['name', 'orderer', 'qty', 'unit_price', 'vendor', 'ordered_at']
+    case '納品済': return ['name', 'orderer', 'qty', 'unit_price', 'vendor', 'ordered_at', 'fixed_date', 'done', 'pay_method', 'pay_month']
     default: return ['name', 'orderer']   // 未選定ほか
   }
 }
