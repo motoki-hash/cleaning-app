@@ -100,6 +100,7 @@ export type ScheduleSet = {
   notes?: string | null           // 版の備考欄。空＝案件の備考欄を使う
   open_week?: number | null       // 版のOPEN予定の週（0始まり）
   open_label?: string | null      // 版のOPENの列に出す文言（空＝OPEN）
+  base_date?: string | null       // 版の1ヶ月目の開始日（基準日）。空＝案件の設定を使う（SQLパッチ054）
   is_final?: boolean              // 確定版（全体会議のフェーズは、この版から自動で決まる）
 }
 

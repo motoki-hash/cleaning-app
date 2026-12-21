@@ -346,7 +346,7 @@ export default function SchedulePage() {
     setBusy(true)
     try {
       const nextOrder = (kindSchedules.reduce((m, sc) => Math.max(m, sc.sort_order), -1)) + 1
-      const { data, error } = await supabase.from('pjb_schedules').insert({ project_id: id, kind, name, sort_order: nextOrder, ...(versionMonths ? { months } : {}), ...(copy ? bandsPayload() : {}), ...(copy && versionNotes ? { notes } : {}), ...(copy ? openPayload() : {}) }).select('id').single()
+      const { data, error } = await supabase.from('pjb_schedules').insert({ project_id: id, kind, name, sort_order: nextOrder, ...(versionMonths ? { months } : {}), ...(copy ? bandsPayload() : {}), ...(copy && versionNotes ? { notes } : {}), ...(copy ? openPayload() : {}), ...(versionBase && baseYmd ? { base_date: baseYmd } : {}) }).select('id').single()
       if (error || !data) throw new Error(error?.message || '作成できませんでした')
       if (copy) await copyContent(kindTasks, kindBars, { projectId: id, scheduleId: data.id, dayShift: 0 })
       pickSchedule(kind, data.id)
@@ -376,6 +376,11 @@ export default function SchedulePage() {
     setBusy(false)
     const err = off.error ?? on?.error
     if (err) { alert(`確定の印をつけられませんでした：${err.message}`); return }
+    if (makeFinal && versionBase) {
+      const bases = new Map(kindSchedules.map(x => [x.id, (x.base_date ?? project?.schedule_base_date) ?? null] as [string, string | null]))
+      await syncProjectBase(kindSchedules.map(x => ({ ...x, is_final: x.id === activeSchedule.id })), bases)
+      reload()
+    }
     await loadSchedule()
   }
 
@@ -386,6 +391,11 @@ export default function SchedulePage() {
     const { error } = await supabase.from('pjb_schedules').delete().eq('id', activeSchedule.id)
     setBusy(false)
     if (error) { alert(`削除できませんでした：${error.message}`); return }
+    if (versionBase) {
+      const rest = kindSchedules.filter(x => x.id !== activeSchedule.id)
+      await syncProjectBase(rest, new Map(rest.map(x => [x.id, (x.base_date ?? project?.schedule_base_date) ?? null] as [string, string | null])))
+      reload()
+    }
     pickSchedule(kind, null)
     await loadSchedule()
   }
@@ -591,11 +601,31 @@ export default function SchedulePage() {
 
   // ---- 表示範囲 ----
   // 概算スケジュールの基準日。未設定のときは今月を1ヶ月目として仮表示する
+  // 1ヶ月目の開始日（基準日）は版ごと（パッチ054の前は、案件で1つ）
+  const versionBase = activeSchedule && 'base_date' in activeSchedule && kind === 'rough' ? activeSchedule : null
+  const baseYmd = (versionBase ? (versionBase.base_date ?? project?.schedule_base_date) : project?.schedule_base_date) ?? null
   const roughBase = useMemo(() => {
-    if (project?.schedule_base_date) return parseYmd(project.schedule_base_date)
+    if (baseYmd) return parseYmd(baseYmd)
     const t = new Date()
     return new Date(t.getFullYear(), t.getMonth(), 1)
-  }, [project?.schedule_base_date])
+  }, [baseYmd])
+  // 他の画面（全体会議・進行の状況など）は、案件の基準日と「確定版（なければ、1つだけの版）」を使うので、その版の基準日を案件側にも入れる
+  const syncProjectBase = async (list: ScheduleSet[], bases: Map<string, string | null>) => {
+    const primary = list.find(x => x.is_final) ?? (list.length === 1 ? list[0] : list[0])
+    if (!primary) return
+    const v = bases.get(primary.id) ?? null
+    if (v && v !== (project?.schedule_base_date ?? null)) await supabase.from('pjb_projects').update({ schedule_base_date: v }).eq('id', id)
+  }
+  const saveBaseDate = async (v: string | null) => {
+    if (versionBase && activeSchedule) {
+      const { error } = await supabase.from('pjb_schedules').update({ base_date: v }).eq('id', activeSchedule.id)
+      if (error) { alert(`保存に失敗しました：${error.message}`); return }
+      const bases = new Map(kindSchedules.map(x => [x.id, (x.id === activeSchedule.id ? v : x.base_date ?? project?.schedule_base_date) ?? null] as [string, string | null]))
+      await syncProjectBase(kindSchedules, bases)
+      await loadSchedule()
+      reload()
+    } else await updateProject({ schedule_base_date: v })
+  }
   // 表示する期間は版ごと（パッチ024の前は、案件で1つ）
   const versionMonths = activeSchedule && 'months' in activeSchedule ? activeSchedule : null
   const months = versionMonths?.months ?? project?.schedule_months ?? DEFAULT_MONTHS
@@ -882,7 +912,7 @@ export default function SchedulePage() {
   }
 
   const sheet = kind !== 'preopen'
-    ? <RoughPrintSheet mode={kind} project={project} tasks={kindTasks} bars={kindBars} scheduleName={printName} months={months} bands={bands} notes={versionNotes ? notes : undefined} openWeek={openWeekNow} openLabel={openLabelText} />
+    ? <RoughPrintSheet mode={kind} project={{ ...project, schedule_base_date: baseYmd }} tasks={kindTasks} bars={kindBars} scheduleName={printName} months={months} bands={bands} notes={versionNotes ? notes : undefined} openWeek={openWeekNow} openLabel={openLabelText} />
     : <PreopenPrintSheet project={project} tasks={kindTasks} bars={kindBars} start={previewStart} cols={preopenCols} scheduleName={printName} />
 
   return (
@@ -965,7 +995,7 @@ export default function SchedulePage() {
       )}
       {setupError && !rawNeedsPatch && <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-[14px] text-rose-700 mb-4">{setupError}</div>}
 
-      {kind === 'rough' && !project.schedule_base_date && (
+      {kind === 'rough' && !baseYmd && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-[13.5px] text-amber-800 mb-3 print:hidden">
           「1ヶ月目の開始日（基準日）」が未設定のため、今月を1ヶ月目として仮に表示しています。基準日を入れると、その月が1ヶ月目になります。
         </div>
@@ -1004,7 +1034,7 @@ export default function SchedulePage() {
           </>
         ) : kind === 'rough' ? (
           <>
-            <Field label="1ヶ月目の開始日（基準日）" value={project.schedule_base_date || ''} type="date" onSave={v => updateProject({ schedule_base_date: v || null })} />
+            <Field key={activeSchedule?.id ?? 'rough'} label="1ヶ月目の開始日（基準日）" value={baseYmd || ''} type="date" onSave={v => saveBaseDate(v || null)} />
             <div className="grid gap-1">
               <span className="text-[12px] text-slate-500">OPEN予定（概算）</span>
               <div className="flex items-center gap-1.5">
@@ -1158,7 +1188,7 @@ export default function SchedulePage() {
         />
       )}
       {kind === 'rough' && schedulesReady && activeSchedule && (
-        <ScheduleActuals project={project} schedule={activeSchedule} tasks={kindTasks} bars={kindBars} />
+        <ScheduleActuals project={{ ...project, schedule_base_date: baseYmd }} schedule={activeSchedule} tasks={kindTasks} bars={kindBars} />
       )}
       {bandEdit && (
         <BandDialog
