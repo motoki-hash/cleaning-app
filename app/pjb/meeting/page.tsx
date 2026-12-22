@@ -365,16 +365,20 @@ export default function MeetingPage() {
                 {last && <span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${HEALTH_CLS[last.health] ?? ''}`}>{last.health}</span>}
                 {freshLabel && <span className={`text-[11.5px] whitespace-nowrap ${fresh === 'fresh' ? 'text-emerald-700' : 'text-rose-600'}`}>{freshLabel}</span>}
               </div>
-              {riskNexts.map(n => (
-                <div key={n.id} className="mt-1.5 leading-snug">
-                  <div className="text-[11px] text-slate-400 truncate" title={`${n.kindLabel}「${n.title}」のネクストアクション`}>次の一手（{n.kindLabel}：{n.title}）</div>
-                  <div className="text-slate-900 whitespace-pre-wrap break-words">{n.text}</div>
-                </div>
-              ))}
-              {updNext && (
-                <div className="mt-1.5 leading-snug">
-                  <div className="text-[11px] text-slate-400">次の一手（案件の更新）</div>
-                  <div className="text-slate-900 whitespace-pre-wrap break-words">{updNext}</div>
+              {(riskNexts.length > 0 || updNext) && (
+                <div className="mt-1.5 divide-y divide-slate-200">
+                  {riskNexts.map(n => (
+                    <div key={n.id} className="py-1.5 first:pt-0 last:pb-0 leading-snug">
+                      <div className="text-[11px] text-slate-400 truncate" title={`${n.kindLabel}「${n.title}」のネクストアクション`}>次の一手（{n.kindLabel}：{n.title}）</div>
+                      <div className="text-slate-900 whitespace-pre-wrap break-words">{n.text}</div>
+                    </div>
+                  ))}
+                  {updNext && (
+                    <div className="py-1.5 first:pt-0 last:pb-0 leading-snug">
+                      <div className="text-[11px] text-slate-400">次の一手（案件の更新）</div>
+                      <div className="text-slate-900 whitespace-pre-wrap break-words">{updNext}</div>
+                    </div>
+                  )}
                 </div>
               )}
               {last?.body && <div className="mt-1 text-[12px] text-slate-500 leading-snug line-clamp-2" title={last.body}>{last.body}</div>}
@@ -502,8 +506,8 @@ export default function MeetingPage() {
         )}
         {(riskNexts.length > 0 || updNext || last?.body) && (
           <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 text-[13px] leading-snug">
-            {riskNexts.map((n, i) => (<div key={n.id} className={i > 0 ? 'mt-2' : ''}><div className={label}>次の一手（{n.kindLabel}：{n.title}）</div><div className="text-slate-900 whitespace-pre-wrap break-words">{n.text}</div></div>))}
-            {updNext && (<><div className={`${label} ${riskNexts.length > 0 ? 'mt-2' : ''}`}>次の一手（案件の更新）</div><div className="text-slate-900 whitespace-pre-wrap break-words">{updNext}</div></>)}
+            {riskNexts.map((n, i) => (<div key={n.id} className={i > 0 ? 'mt-2 pt-2 border-t border-slate-200' : ''}><div className={label}>次の一手（{n.kindLabel}：{n.title}）</div><div className="text-slate-900 whitespace-pre-wrap break-words">{n.text}</div></div>))}
+            {updNext && (<><div className={`${label} ${riskNexts.length > 0 ? 'mt-2 pt-2 border-t border-slate-200' : ''}`}>次の一手（案件の更新）</div><div className="text-slate-900 whitespace-pre-wrap break-words">{updNext}</div></>)}
             {last?.body && <div className={`${nextAction ? 'mt-2' : ''} text-slate-500 whitespace-pre-wrap break-words`}><span className="mr-1 text-[11.5px] text-slate-400">ひと言</span>{last.body}</div>}
           </div>
         )}
