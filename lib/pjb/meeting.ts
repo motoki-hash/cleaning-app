@@ -64,6 +64,12 @@ export function freshnessOf(lastAt: string | null, now: Date = new Date()): Fres
   return wd === 1 || wd === 2 || wd === 3 ? 'due' : 'stale'
 }
 
+// 「いつ更新したか」：案件の更新の保存日と、リスク・ペンディングの更新（ネクストの入力など）の、新しい方
+export function lastActivityAt(updateAt: string | null, risks: Array<Pick<Risk, 'last_progress_at' | 'created_at'>>): string | null {
+  const all = [updateAt, ...risks.map(r => r.last_progress_at ?? r.created_at)].filter((x): x is string => !!x)
+  return all.length ? all.reduce((a, b) => (new Date(a) >= new Date(b) ? a : b)) : null
+}
+
 export function ageLabel(iso: string | null, now: Date = new Date()): string {
   if (!iso) return '未更新'
   const d = new Date(iso)

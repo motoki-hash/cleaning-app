@@ -11,7 +11,7 @@ import { toYmd, parseYmd, diffDays } from '@/lib/pjb/schedule'
 import { logActivity } from '@/lib/pjb/activity'
 import { recordOpenBaseline, loadBaselines, type Baseline } from '@/lib/pjb/baselines'
 import {
-  PHASES, HEALTHS, phaseIndex, freshnessOf, ageLabel, openDateOf, daysUntil, fmtYmdJa, cycleStart,
+  PHASES, HEALTHS, phaseIndex, freshnessOf, lastActivityAt, ageLabel, openDateOf, daysUntil, fmtYmdJa, cycleStart,
   useMeetingData, MEETING_MODES, isClosedStatus, isPendingKind, riskKindLabel, riskIsMajor, riskIsOverdue, riskNeedsDecision, TARGET_MARGIN,
   type Freshness, type Risk, type StatusUpdate,
 } from '@/lib/pjb/meeting'
@@ -144,13 +144,15 @@ export default function MeetingPage() {
       }
       const budgetBad = p.status !== '完了' && ((budget.gapRate ?? 0) > 0.01 || (budget.margin !== null && budget.margin < TARGET_MARGIN))
       // 完了した案件は、毎週の更新は求めない（リスクがあるから出ているだけ）
-      const fresh: Freshness | 'na' = p.status === '完了' ? 'na' : freshnessOf(last?.created_at ?? null, now)
+      const activityAt = lastActivityAt(last?.created_at ?? null, list)
+      const fresh: Freshness | 'na' = p.status === '完了' ? 'na' : freshnessOf(activityAt, now)
       const top = list[0] ?? null
       return {
         p, last, fresh, open, level: levelOf(p), rc: list.filter(r => !isPendingKind(r.kind)).length, pc: list.filter(r => isPendingKind(r.kind)).length,
         empty: !last && list.length === 0 && !autoBy.get(p.id) && !open && !baseline,
         baseline, diff, budget, budgetBad, top, moreRisks: Math.max(list.length - 1, 0),
         nextAction: (top?.next_action?.trim() || last?.next_action?.trim() || ''),
+        activityAt,
         riskNexts: list.filter(r => r.next_action?.trim()).map(r => ({ id: r.id, kindLabel: isPendingKind(r.kind) ? 'ペンディング' : 'リスク', title: r.title, text: r.next_action!.trim() })),
         updNext: last?.next_action?.trim() || '',
         affectsOpen: list.some(r => r.affects_open), overdue: list.some(r => riskIsOverdue(r, today)),
@@ -277,7 +279,7 @@ export default function MeetingPage() {
   const riskOrder = (x: { kind: string; severity?: string | null }) => (isPendingKind(x.kind) ? 10 : 0) + (({ S: 0, A: 1, B: 2, C: 3 } as Record<string, number>)[x.severity ?? ''] ?? 4)
   const COLS = 6
   const renderRow = (r: Row, inGroup: boolean) => {
-    const { p, last, fresh, open, level, rc, pc, baseline, diff, budget, riskNexts, updNext } = r
+    const { p, last, fresh, open, level, rc, pc, baseline, diff, budget, riskNexts, updNext, activityAt } = r
     const allRisks = risksBy.get(p.id) ?? []
     const auto = autoBy.get(p.id)
     const pi = phaseIndex(auto?.phase ?? last?.phase)
@@ -287,8 +289,8 @@ export default function MeetingPage() {
     const rowCls = `cursor-pointer hover:bg-slate-50 ${openId === p.id ? 'bg-sky-50' : ''}`
     const sub = [inGroup ? '' : normalizeBusiness(p.business), p.pm_name, p.room_count ? `${p.room_count}室` : '', p.status !== '進行中' ? p.status : ''].filter(Boolean).join('・')
     const done = pi === PHASES.length - 1
-    const freshLabel = fresh === 'fresh' ? `更新済（${ageLabel(last?.created_at ?? null, now)}）`
-      : fresh === 'na' ? '' : fresh === 'none' ? '未更新' : `未更新（${ageLabel(last?.created_at ?? null, now)}）`
+    const freshLabel = fresh === 'fresh' ? `更新済（${ageLabel(activityAt, now)}）`
+      : fresh === 'na' ? '' : fresh === 'none' ? '未更新' : `未更新（${ageLabel(activityAt, now)}）`
     const openRiskDrawer = (id: string) => { setOpenId(null); setNewRisk(null); setOpenRiskId(id) }
     return (
       <Fragment key={p.id}>
@@ -404,7 +406,7 @@ export default function MeetingPage() {
 
   // カード表示：1案件を1枚に。項目名をつけて、リスクと次の一手は全文で出す
   const renderCard = (r: Row, inGroup: boolean) => {
-    const { p, last, fresh, open, level, baseline, diff, budget, riskNexts, updNext } = r
+    const { p, last, fresh, open, level, baseline, diff, budget, riskNexts, updNext, activityAt } = r
     const nextAction = riskNexts[0]?.text || updNext
     const allRisks = risksBy.get(p.id) ?? []
     const auto = autoBy.get(p.id)
@@ -413,8 +415,8 @@ export default function MeetingPage() {
     const days = open ? daysUntil(open.date, now) : null
     const done = pi === PHASES.length - 1
     const sub = [inGroup ? '' : normalizeBusiness(p.business), p.pm_name, p.room_count ? `${p.room_count}室` : '', p.status !== '進行中' ? p.status : ''].filter(Boolean).join('・')
-    const freshLabel = fresh === 'fresh' ? `更新済（${ageLabel(last?.created_at ?? null, now)}）`
-      : fresh === 'na' ? '' : fresh === 'none' ? '未更新' : `未更新（${ageLabel(last?.created_at ?? null, now)}）`
+    const freshLabel = fresh === 'fresh' ? `更新済（${ageLabel(activityAt, now)}）`
+      : fresh === 'na' ? '' : fresh === 'none' ? '未更新' : `未更新（${ageLabel(activityAt, now)}）`
     const openRiskDrawer = (id: string) => { setOpenId(null); setNewRisk(null); setOpenRiskId(id) }
     const label = 'text-[11.5px] text-slate-400 mb-1'
     const budgetOver = budget.gap !== null && budget.gapRate !== null && Math.abs(budget.gapRate) > 0.01
@@ -688,7 +690,7 @@ export default function MeetingPage() {
         <p className="text-[12px] text-slate-400 mt-2 leading-relaxed">
           行を押すと、更新の入力・当初OPEN日の編集ができます。主要リスクを押すと、そのリスクの詳細が開きます。左端の色：赤＝状態が「遅れ」・期限超過・重大（S・A）のリスクあり／橙＝「注意」またはリスクあり／紫＝ペンディングのみ。
           差異＝最新OPEN見込み − 当初OPEN日（＋は遅れ）。予算＝実行費用 − PJ総予算（＋は上振れ。±1%以内は差なし。予実管理の対象事業のみ）と、BNS利益率（目標{TARGET_MARGIN * 100}%）。
-          フェーズは、確定した概算スケジュールの、今日の週の工程から自動で決まります。OPEN見込みは、入居前スケジュールの基準OPEN日、なければ概算スケジュールのOPEN週の初日（約）です。「今週の更新済」は、今週（{md(cycleStart(now).toISOString())} 18時から）に更新があること。
+          フェーズは、確定した概算スケジュールの、今日の週の工程から自動で決まります。OPEN見込みは、入居前スケジュールの基準OPEN日、なければ概算スケジュールのOPEN週の初日（約）です。「今週の更新済」は、今週（{md(cycleStart(now).toISOString())} 18時から）に、案件の更新を保存したか、その案件のリスク・ペンディングを更新（ネクストの入力など）したこと。
         </p>
         </>)}
       </div>
@@ -939,7 +941,7 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
           <div className="flex justify-end mt-2">
             <button onClick={saveUpdate} disabled={busy || !ready} className="px-4 py-2 text-[13.5px] rounded-lg bg-blue-600 text-white disabled:opacity-40">{busy ? '保存中…' : '更新を保存'}</button>
           </div>
-          {last && <div className="text-[11.5px] text-slate-400 mt-1">「変更なし」でも、状態を選んで保存すると、今週の更新になります。</div>}
+          {last && <div className="text-[11.5px] text-slate-400 mt-1">「変更なし」でも、状態を選んで保存すると、今週の更新になります。リスクやペンディングのネクストを入れて保存した場合も、今週の更新として数えます。</div>}
         </section>
 
         <section>

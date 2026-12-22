@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import TopShell from '../components/TopShell'
-import { useMeetingData, freshnessOf, ageLabel, isClosedStatus, riskIsMajor, riskNeedsDecision } from '@/lib/pjb/meeting'
+import { useMeetingData, freshnessOf, lastActivityAt, ageLabel, isClosedStatus, riskIsMajor, riskNeedsDecision } from '@/lib/pjb/meeting'
 import { useProjectCards } from '@/lib/pjb/useProjectCards'
 import { useScheduleOverview } from '@/lib/pjb/useScheduleOverview'
 import { useAllOrders } from '@/lib/pjb/useAllOrders'
@@ -61,7 +61,15 @@ export default function HomePage() {
     }).filter(x => x.score > 0).sort((a, b) => b.score - a.score || nameOf(a.p).localeCompare(nameOf(b.p), 'ja'))
   }, [scoped, alertMap, openRisks])
 
-  const lastBy = useMemo(() => { const m = new Map<string, string>(); for (const u of updates) if (!m.has(u.project_id)) m.set(u.project_id, u.created_at); return m }, [updates])
+  const lastBy = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const u of updates) if (!m.has(u.project_id)) m.set(u.project_id, u.created_at)
+    // リスク・ペンディングの更新（ネクストの入力など）も、更新として数える
+    const rs = new Map<string, typeof openRisks>()
+    for (const r of openRisks) rs.set(r.project_id, [...(rs.get(r.project_id) ?? []), r])
+    for (const p of scoped) { const at = lastActivityAt(m.get(p.id) ?? null, rs.get(p.id) ?? []); if (at) m.set(p.id, at) }
+    return m
+  }, [updates, openRisks, scoped])
   const noUpdate = useMemo(() => scoped.filter(p => freshnessOf(lastBy.get(p.id) ?? null) !== 'fresh').map(p => ({ p, at: lastBy.get(p.id) ?? null }))
     .sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')), [scoped, lastBy])
 
