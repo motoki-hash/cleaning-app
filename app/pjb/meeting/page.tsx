@@ -729,7 +729,11 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
   const [showDone, setShowDone] = useState(false)
   // 「スケジュール」を押したら、ページを移動せず、このパネルの左に横並びで開く
   const [showSched, setShowSched] = useState(false)
-  const [schedWide, setSchedWide] = useState(false)
+  // スケジュールの横幅（px）。左の縁をつかんで動かす。決めた幅は覚えておく
+  const [schedW, setSchedW] = useState<number | null>(null)
+  const [schedDrag, setSchedDrag] = useState(false)
+  useEffect(() => { try { const v = Number(localStorage.getItem('pjb-meeting-sched-w')); if (v >= 360) setSchedW(v) } catch { /* 読めなくても動く */ } }, [])
+  const clampW = (w: number) => Math.max(360, Math.min(w, window.innerWidth - 120))
   const open = latestOpen
   const [nextAction, setNextAction] = useState('')
   const [baseDate, setBaseDate] = useState(project.baseline_open_date ?? '')
@@ -802,15 +806,23 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
   return (
     <>
     {showSched && (
-      <div data-meeting-panel className={`print:hidden fixed top-0 bottom-0 right-0 z-50 w-full bg-white border-l border-slate-200 shadow-2xl flex flex-col ${schedWide ? 'sm:w-[85vw]' : 'sm:w-[min(960px,58vw)]'}`}>
+      <div data-meeting-panel style={{ '--sw': schedW ? `${schedW}px` : undefined } as React.CSSProperties} className="print:hidden fixed top-0 bottom-0 right-0 z-50 w-full sm:w-[var(--sw,min(960px,58vw))] bg-white border-l border-slate-200 shadow-2xl flex flex-col">
+        {/* 左の縁：つかんで横に動かすと、幅が変わる（ダブルクリックで元の幅） */}
+        <div
+          className={`hidden sm:block absolute left-0 top-0 bottom-0 w-2 -ml-1 z-10 cursor-col-resize hover:bg-blue-400/40 ${schedDrag ? 'bg-blue-400/50' : ''}`}
+          title="つかんで左右に動かすと、幅を変えられます（ダブルクリックで元の幅）"
+          onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setSchedDrag(true) }}
+          onPointerMove={e => { if (schedDrag) setSchedW(clampW(window.innerWidth - e.clientX)) }}
+          onPointerUp={e => { e.currentTarget.releasePointerCapture(e.pointerId); setSchedDrag(false); try { if (schedW) localStorage.setItem('pjb-meeting-sched-w', String(Math.round(schedW))) } catch { /* 保存できなくても動く */ } }}
+          onDoubleClick={() => { setSchedW(null); try { localStorage.removeItem('pjb-meeting-sched-w') } catch { /* 無視 */ } }}
+        />
         <div className="shrink-0 border-b border-slate-100 px-4 py-2.5 flex items-center gap-2">
           <button onClick={() => setShowSched(false)} className="px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50">‹ 詳細に戻る</button>
           <div className="flex-1 min-w-0 text-[14px] font-semibold text-slate-900 truncate">スケジュール　<span className="font-normal text-slate-500">{nameOf(project)}</span></div>
-          <button onClick={() => setSchedWide(v => !v)} className="hidden sm:block px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50">{schedWide ? '狭くする' : '広くする'}</button>
           <a href={`/pjb/${project.id}/schedule`} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50">新しいタブで開く ↗</a>
           <button onClick={onClose} className="px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50">閉じる（Esc）</button>
         </div>
-        <iframe key={project.id} src={`/pjb/${project.id}/schedule?embed=1`} title="スケジュール" className="flex-1 w-full border-0 bg-slate-100" />
+        <iframe key={project.id} src={`/pjb/${project.id}/schedule?embed=1`} title="スケジュール" className={`flex-1 w-full border-0 bg-slate-100 ${schedDrag ? 'pointer-events-none' : ''}`} />
       </div>
     )}
     <div data-meeting-panel className={`${showSched ? 'hidden ' : ''}print:hidden fixed top-0 right-0 bottom-0 z-50 w-full sm:w-[480px] bg-white border-l border-slate-200 shadow-2xl overflow-y-auto`}>
