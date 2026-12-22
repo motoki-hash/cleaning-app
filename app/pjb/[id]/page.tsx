@@ -13,6 +13,7 @@ import { periodName, periodLabelOf } from '@/lib/pjb/periods'
 import { useProjectData } from '@/lib/pjb/useProjectData'
 import { summarizeCategory, summarizeProject, buildAlerts, categorySales, hasBudgetKpi } from '@/lib/pjb/calc'
 import type { Project } from '@/lib/pjb/types'
+import CostBasisBadge from '../components/CostBasisBadge'
 import { billingDue } from '@/lib/pjb/completeness'
 import { paySummary, type SalesInvoice } from '@/lib/pjb/recognition'
 import { formatYen, formatSignedYen, formatPercent } from '@/lib/pjb/format'
@@ -49,7 +50,7 @@ export default function DashboardPage() {
     <Shell projectId={id} projectName={project.name} projectStatus={project.status} active="dashboard" onQuickAdded={reload}>
       <ProjectInfoPanel project={project} onChanged={reload} />
 
-      <ControlSummary project={project} budgetGapRate={hasBudgetKpi(project.business) && totals.totalBudget > 0 ? (totals.executionBudget - totals.totalBudget) / totals.totalBudget : null} margin={totals.bnsSell > 0 ? totals.grossMargin : null} />
+      <ControlSummary project={project} budgetGapRate={hasBudgetKpi(project.business) && totals.totalBudget > 0 ? (totals.executionBudget - totals.totalBudget) / totals.totalBudget : null} margin={totals.bnsSell > 0 && totals.costBasis !== 'none' ? totals.grossMargin : null} />
 
       <RecognitionStrip project={project} id={id} sales={totals.bnsSell} />
 
@@ -100,9 +101,9 @@ export default function DashboardPage() {
       <SectionTitle>BNS収益KPI</SectionTitle>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <KpiCard label="BNS売上" value={formatYen(totals.bnsSell)} />
-        <KpiCard label="BNS原価" value={formatYen(totals.bnsCost)} />
+        <KpiCard label="BNS原価" value={formatYen(totals.bnsCost)} sub={<CostBasisBadge basis={totals.costBasis} />} />
         <KpiCard label="BNS粗利益" value={formatYen(totals.bnsGrossProfit)} tone={totals.bnsGrossProfit < 0 ? 'danger' : 'good'} />
-        <KpiCard label="粗利率" value={formatPercent(totals.grossMargin, 1)} />
+        <KpiCard label="粗利率" value={totals.costBasis === 'none' ? '原価未入力' : formatPercent(totals.grossMargin, 1)} />
         <KpiCard label="目標利益" value={formatYen(totals.targetProfit)} />
         <KpiCard label="目標利益との差額" value={formatSignedYen(totals.profitGap)} tone={totals.profitGap < 0 ? 'danger' : 'good'} />
       </div>

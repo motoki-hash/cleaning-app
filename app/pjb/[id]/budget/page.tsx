@@ -8,7 +8,8 @@ import Shell from '../../components/Shell'
 import PjBudgetKpis from '../../components/PjBudgetKpis'
 import { KpiCard, StatePill, SectionTitle, EmptyState, InlineAmount, InlineText, MoneyInput, isCommitEnter } from '../../components/ui'
 import { useProjectData, findOrCreateVendor } from '@/lib/pjb/useProjectData'
-import { summarizeCategory, summarizeProject, categorySales, orderProgress } from '@/lib/pjb/calc'
+import { summarizeCategory, summarizeProject, categorySales, orderProgress, costBasisOf, type CostBasis } from '@/lib/pjb/calc'
+import CostBasisBadge from '../../components/CostBasisBadge'
 import { logActivity } from '@/lib/pjb/activity'
 import { formatYen, formatSignedYen, formatPercent, formatDate } from '@/lib/pjb/format'
 import { createOrder, updateOrderAmount, updateOrderStatus, updateOrderTitle, updateOrderVendor, markOrderPlaced, updateOrderPaymentSchedule, markOrderPaid, deleteOrder } from '@/lib/pjb/orders'
@@ -27,6 +28,8 @@ const STATUS_TONE: Record<string, string> = {
 }
 
 type EditableField = 'original_budget'
+
+const COST_BASIS_SHORT: Record<CostBasis, string> = { none: '未入力', provisional: '仮', adjusting: '調整中', confirmed: '確定' }
 
 // 0円はうすく表示して、値のある行が目立つようにする
 const zeroMute = (v: number, tone: string) => (v === 0 ? 'text-slate-300' : tone)
@@ -115,7 +118,7 @@ export default function BudgetPage() {
               <KpiCard label="BNS売上" value={formatYen(totals.bnsSell)} />
               <KpiCard label="BNS原価" value={formatYen(totals.bnsCost)} />
               <KpiCard label="BNS粗利益" value={formatYen(totals.bnsGrossProfit)} tone={totals.bnsGrossProfit < 0 ? 'danger' : 'good'} />
-              <KpiCard label="粗利率" value={formatPercent(totals.grossMargin, 1)} tone={totals.grossMargin < 0 ? 'danger' : 'good'} />
+              <KpiCard label="粗利率" value={totals.costBasis === 'none' ? '原価未入力' : formatPercent(totals.grossMargin, 1)} tone={totals.costBasis !== 'none' && totals.grossMargin < 0 ? 'danger' : 'good'} sub={<CostBasisBadge basis={totals.costBasis} />} />
             </div>
           </>
         )
@@ -259,12 +262,18 @@ function BnsSection({
     const sales = categorySales(s.category, salesItems)
     const counted = s.category.counts_as_cost          // BNS利益・PJ予備費・設計デザイン費用(社内)などは原価に含めない
     const cost = counted ? s.landingForecast : 0
-    return { s, sales, cost, counted, profit: sales - cost }
+    const basis: CostBasis = counted ? costBasisOf(s.orderedAmount, s.unorderedPlanned, s.quotedAmount) : 'none'
+    return { s, sales, cost, counted, profit: sales - cost, basis }
   })
   const totalSales = rows.reduce((t, r) => t + r.sales, 0)
   const totalCost = rows.reduce((t, r) => t + r.cost, 0)
   const totalProfit = totalSales - totalCost
   const margin = totalSales > 0 ? totalProfit / totalSales : 0
+  const countedRows = rows.filter(r => r.counted)
+  const totalBasis = costBasisOf(
+    countedRows.reduce((t, r) => t + r.s.orderedAmount, 0), countedRows.reduce((t, r) => t + r.s.unorderedPlanned, 0), countedRows.reduce((t, r) => t + r.s.quotedAmount, 0),
+  )
+  const marginText = totalBasis === 'none' ? '原価未入力' : formatPercent(margin, 1)
 
   // PJ全体の予算は、すべて下の項目の売上の積み上げから自動で計算する（入力しない）
   //   売上の予算 = すべての項目の売上の合計
@@ -335,7 +344,7 @@ function BnsSection({
               const diff = r.costLike ? r.budget - r.actual : r.actual - r.budget   // プラスが「良い方向」
               return (
                 <tr key={r.field} className="border-b border-slate-100 last:border-0">
-                  <td className="px-4 py-2.5 font-semibold text-slate-900">{r.label}</td>
+                  <td className="px-4 py-2.5 font-semibold text-slate-900">{r.label}{r.field === 'cost' && <CostBasisBadge basis={totalBasis} className="ml-2 align-middle" />}</td>
                   <td
                     className={`px-3 py-2.5 text-right tabular-nums font-semibold ${r.budget === 0 ? 'text-slate-300' : r.budget < 0 ? 'text-rose-600' : 'text-slate-800'}`}
                     title={r.field === 'sales' ? 'すべての項目の売上の合計' : r.field === 'cost' ? '「BNS利益」と「設計デザイン費用(社内)」を除いた項目の売上の合計' : '売上の予算 − 原価の予算'}
@@ -363,7 +372,7 @@ function BnsSection({
               {r.s.category.name}
             </button>
             <Row label="売上" value={formatYen(r.sales)} />
-            <Row label="原価" value={r.counted ? formatYen(r.cost) : '—'} muted />
+            <Row label={r.counted && r.basis !== 'none' ? `原価（${COST_BASIS_SHORT[r.basis]}）` : '原価'} value={r.counted ? formatYen(r.cost) : '—'} muted />
             <div className="h-px bg-slate-100 my-1.5" />
             <Row label="利益" value={formatSignedYen(r.profit)} tone={r.profit < 0 ? 'danger' : 'good'} strong />
             {expanded.has(r.s.category.id) && <div className="mt-3 pt-3 border-t border-slate-100">{detail(r)}</div>}
@@ -372,8 +381,8 @@ function BnsSection({
         <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
           <div className="text-[13.5px] font-semibold text-slate-700 mb-1.5">BNS予算 合計</div>
           <Row label="売上" value={formatYen(totalSales)} />
-          <Row label="原価" value={formatYen(totalCost)} />
-          <Row label={`利益（利益率 ${formatPercent(margin, 1)}）`} value={formatSignedYen(totalProfit)} tone={totalProfit < 0 ? 'danger' : 'good'} strong />
+          <Row label={totalBasis !== 'none' ? `原価（${COST_BASIS_SHORT[totalBasis]}）` : '原価'} value={formatYen(totalCost)} />
+          <Row label={`利益（利益率 ${marginText}）`} value={formatSignedYen(totalProfit)} tone={totalProfit < 0 ? 'danger' : 'good'} strong />
         </div>
       </div>
 
@@ -407,6 +416,7 @@ function BnsSection({
                   <td className={`px-3 py-3 text-right tabular-nums font-semibold ${zeroMute(r.sales, 'text-slate-900')}`}>{formatYen(r.sales)}</td>
                   <td className={`px-3 py-3 text-right tabular-nums font-bold ${r.counted ? zeroMute(r.cost, 'text-slate-900') : 'text-slate-300'}`} title={r.counted ? undefined : '原価に含めない項目です'}>
                     {r.counted ? formatYen(r.cost) : '—'}
+                    {r.counted && r.basis !== 'none' && <div className="mt-0.5"><CostBasisBadge basis={r.basis} /></div>}
                   </td>
                   <td className={`px-3 py-3 text-right tabular-nums font-semibold ${profitTone(r.profit)}`}>{formatSignedYen(r.profit)}</td>
                 </tr>
@@ -422,10 +432,13 @@ function BnsSection({
             <tr className="border-t-2 border-slate-300 bg-slate-100">
               <td className="px-3 py-3 font-bold text-slate-900 whitespace-nowrap">BNS予算 合計</td>
               <td className="px-3 py-3 text-right tabular-nums font-bold text-slate-900">{formatYen(totalSales)}</td>
-              <td className="px-3 py-3 text-right tabular-nums font-bold text-slate-900">{formatYen(totalCost)}</td>
+              <td className="px-3 py-3 text-right tabular-nums font-bold text-slate-900">
+                {formatYen(totalCost)}
+                <div className="mt-0.5"><CostBasisBadge basis={totalBasis} /></div>
+              </td>
               <td className={`px-3 py-3 text-right tabular-nums font-bold ${totalProfit < 0 ? 'text-rose-600' : 'text-blue-700'}`}>
                 <div>{formatSignedYen(totalProfit)}</div>
-                <div className="text-[11.5px] font-medium text-slate-500">利益率 {formatPercent(margin, 1)}</div>
+                <div className="text-[11.5px] font-medium text-slate-500">利益率 {marginText}</div>
               </td>
             </tr>
           </tfoot>

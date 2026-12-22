@@ -54,7 +54,9 @@ export function aggregate(pool: ProjectCardData[]) {
   const cost = pool.reduce((s, c) => s + c.bnsCost, 0)
   const profit = pool.reduce((s, c) => s + c.grossProfit, 0)
   const rate = totalBudget > 0 ? gap / totalBudget : 0
+  const noCostCount = pool.filter(c => c.bnsSell > 0 && c.costBasis === 'none').length   // 売上はあるが原価が未入力の案件（利益率が高く出る）
   return {
+    noCostCount,
     totalBudget, execution, gap, landing, remaining, sell, cost, profit, rate,
     margin: sell > 0 ? profit / sell : 0,
     achieved: rated.filter(c => budgetGapStatus(c.totalBudget, c.budgetGap) === 'ok').length,

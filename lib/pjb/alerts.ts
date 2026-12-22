@@ -81,7 +81,7 @@ export function alertsOf(c: AlertCtx): AlertResult[] {
   // 予算
   if (c.budgetGapRate === null) add('budgetOver', 'unknown', '総予算が未設定、または対象外の事業')
   else c.budgetGapRate > 0.01 ? add('budgetOver', 'alert', `総予算より${(c.budgetGapRate * 100).toFixed(1)}%上振れ`, 'high') : add('budgetOver', 'ok', '')
-  if (c.margin === null) add('marginLow', 'unknown', 'BNS売上が未設定')
+  if (c.margin === null) add('marginLow', 'unknown', 'BNS売上が未設定、または原価が未入力')
   else c.margin < TARGET_MARGIN ? add('marginLow', 'alert', `利益率${(c.margin * 100).toFixed(1)}%（目標${TARGET_MARGIN * 100}%）`, c.margin < 0 ? 'high' : 'mid') : add('marginLow', 'ok', '')
 
   // 発注・支払

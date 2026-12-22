@@ -41,7 +41,7 @@ export function alertsForAll(i: ControlInput, now: Date = new Date()): Map<strin
       today, status: p.status, phaseIdx: phaseIndex(auto?.phase ?? last?.phase),
       openDate: open?.date ?? null, baselineOpen: p.baseline_open_date ? parseYmd(p.baseline_open_date) : null, actualOpen: p.actual_open_date ? parseYmd(p.actual_open_date) : null,
       schedCount: scheds.length, hasFinal: scheds.some(x => x.is_final), gantt,
-      budgetGapRate: gap, margin: card && card.bnsSell > 0 ? card.grossMargin : null,
+      budgetGapRate: gap, margin: card && card.bnsSell > 0 && card.costBasis !== 'none' ? card.grossMargin : null,
       orders: i.ordersBy.get(p.id) ?? [], openRisks: myRisks, decisions: myDec,
       lastActivityAt: lastAt, pmNames: card?.pmNames ?? (p.pm_name ? [p.pm_name] : []), pmNameField: p.pm_name ?? null,
     }))

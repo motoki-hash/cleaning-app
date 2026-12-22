@@ -89,7 +89,7 @@ export default function DashboardPage() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <KpiCard label="BNS売上（合計）" value={formatYen(agg.sell)} />
             <KpiCard label="BNS粗利益（合計）" value={formatYen(agg.profit)} tone={agg.profit < 0 ? 'danger' : 'good'} />
-            <KpiCard label="粗利率" value={formatPercent(agg.margin, 1)} tone={agg.margin < 0 ? 'danger' : 'default'} />
+            <KpiCard label="粗利率" value={formatPercent(agg.margin, 1)} tone={agg.margin < 0 ? 'danger' : 'default'} sub={agg.noCostCount > 0 ? `原価が未入力の案件が${agg.noCostCount}件あり、実際より高く出ています` : undefined} />
             <KpiCard label="予実1%以内の案件" value={agg.ratedCount > 0 ? `${agg.achieved}/${agg.ratedCount}件` : '—'}
               tone={agg.ratedCount > 0 && agg.achieved === agg.ratedCount ? 'good' : 'default'} sub="総予算と実行費用の差が±1%以内" />
           </div>

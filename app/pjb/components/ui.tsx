@@ -233,7 +233,7 @@ export function InlineText({
 
 export function KpiCard({
   label, value, sub, tone = 'default',
-}: { label: string; value: string; sub?: string; tone?: 'default' | 'warning' | 'danger' | 'good' }) {
+}: { label: string; value: string; sub?: React.ReactNode; tone?: 'default' | 'warning' | 'danger' | 'good' }) {
   // 色は「左のライン」と「数字」だけに使い、カードの背景は白で統一する（色が混在して見にくくならないように）
   const accent = {
     default: 'border-l-transparent',

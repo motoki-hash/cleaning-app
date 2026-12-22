@@ -323,6 +323,7 @@ export type CategorySummary = {
   category: BudgetCategory
   orderedAmount: number
   unorderedPlanned: number
+  quotedAmount: number      // 未発注のうち、見積を受け取った・発注待ちの金額（原価の確かさの判定に使う）
   additionalCost: number
   confirmedVe: number
   plannedVe: number

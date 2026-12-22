@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { fetchAll } from './fetchAll'
 import { normalizeBusiness } from './constants'
-import { summarizeCategory, summarizeProject, buildAlerts } from './calc'
+import { summarizeCategory, summarizeProject, buildAlerts, type CostBasis } from './calc'
 import type { Project, BudgetCategory, Order, AdditionalWork, VeItem, SalesItem } from './types'
 
 // 全案件の、一覧用の集計（案件一覧・年度ダッシュボード・リソース管理で共通に使う）
@@ -20,6 +20,7 @@ export type ProjectCardData = {
   consumptionRate: number
   grossProfit: number
   grossMargin: number
+  costBasis: CostBasis      // 原価の確かさ（none＝原価未入力のときは、利益率を出さない）
   bnsSell: number
   bnsCost: number
   business: string
@@ -82,6 +83,7 @@ export function useProjectCards(enabled: boolean) {
         consumptionRate: totals.consumptionRate,
         grossProfit: totals.bnsGrossProfit,
         grossMargin: totals.grossMargin,
+        costBasis: totals.costBasis,
         bnsSell: totals.bnsSell,
         bnsCost: totals.bnsCost,
         business: normalizeBusiness(project.business),

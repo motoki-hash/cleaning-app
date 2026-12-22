@@ -223,7 +223,7 @@ export default function PjbHomePage() {
       if (filter === '今期売上') return c.project.status !== '未着手' && fiscalYearOf(c.project.sales_month) === currentFiscal().year
       return true
     })
-    const margin = (c: ProjectCardData) => (c.bnsSell > 0 ? c.grossProfit / c.bnsSell : -Infinity)
+    const margin = (c: ProjectCardData) => (c.bnsSell > 0 && c.costBasis !== 'none' ? c.grossProfit / c.bnsSell : -Infinity)   // 原価未入力は、利益率が高い順の最後に回す
     const cmp: Record<SortKey, (a: ProjectCardData, b: ProjectCardData) => number> = {
       newest: (a, b) => b.project.created_at.localeCompare(a.project.created_at),
       // 事業の並び（illi → Kyo → Setup → 未分類）。同じ事業の中は、登録が新しい順

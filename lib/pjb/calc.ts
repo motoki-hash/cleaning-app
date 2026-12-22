@@ -6,6 +6,7 @@ import { normalizeBusiness } from './constants'
 
 export const ORDERED_STATUSES = new Set(['発注済', '完了', '請求書待ち', '支払待ち', '支払済'])
 const PLANNED_STATUSES = new Set(['見積依頼中', '見積受領', '発注待ち'])
+const QUOTED_STATUSES = new Set(['見積受領', '発注待ち'])
 const APPROVED_ADDITIONAL_STATUSES = new Set(['承認済', '発注済', '完了'])
 const PENDING_ADDITIONAL_STATUSES = new Set(['検討中', '見積待ち', '承認待ち'])
 
@@ -34,6 +35,10 @@ export function summarizeCategory(
 
   const pipelineAmount = catOrders
     .filter(o => PLANNED_STATUSES.has(o.status))
+    .reduce((s, o) => s + (o.order_amount || o.estimate_amount || 0), 0)
+
+  const quotedAmount = catOrders
+    .filter(o => QUOTED_STATUSES.has(o.status))
     .reduce((s, o) => s + (o.order_amount || o.estimate_amount || 0), 0)
 
   // まだ発注として登録されていない予算枠（＝最新予算のうち、発注・見積のどちらにも
@@ -70,6 +75,7 @@ export function summarizeCategory(
     category,
     orderedAmount,
     unorderedPlanned,
+    quotedAmount,
     additionalCost,
     confirmedVe,
     plannedVe,
@@ -81,6 +87,22 @@ export function summarizeCategory(
     pendingAdditionalWorkCount: catWorks.filter(w => PENDING_ADDITIONAL_STATUSES.has(w.status)).length,
     undecidedVeCount: catVe.filter(v => v.status === '検討中' || v.status === '提案中').length,
   }
+}
+
+// 原価の確かさ。金額の計算は変えず、いまの発注の状態から自動で判定する（表示用）
+//   none＝原価の入力なし／provisional＝仮（見積依頼中・みなし額だけ）／adjusting＝調整中（見積受領・発注待ち、または一部だけ発注済）／confirmed＝確定（すべて発注済以降）
+export type CostBasis = 'none' | 'provisional' | 'adjusting' | 'confirmed'
+export const COST_BASIS_LABEL: Record<CostBasis, string> = { none: '原価未入力', provisional: '仮', adjusting: '調整中', confirmed: '確定' }
+export const COST_BASIS_HINT: Record<CostBasis, string> = {
+  none: '原価がまだ1円も入っていません。利益率は出していません',
+  provisional: '見積依頼中の金額（または予算のみなし額）だけで、発注済みがありません',
+  adjusting: '見積受領・発注待ち、または一部だけ発注済みで、まだ金額が動く可能性があります',
+  confirmed: '原価がすべて発注済み以降です',
+}
+export function costBasisOf(ordered: number, unordered: number, quoted: number): CostBasis {
+  if (ordered + unordered === 0) return 'none'
+  if (unordered === 0) return 'confirmed'
+  return ordered > 0 || quoted > 0 ? 'adjusting' : 'provisional'
 }
 
 // BNS予算の項目の「売上」。売上の内訳（pjb_sales_items）の合計。
@@ -118,6 +140,7 @@ export type ProjectTotals = {
   bnsCost: number
   bnsGrossProfit: number
   grossMargin: number
+  costBasis: CostBasis       // 原価の確かさ（表示用。計算には使わない）
   targetProfit: number
   profitGap: number
   pmProfitTarget: number     // PM利益の目標（売上項目「BNS利益」の金額）。案件進捗シートの「利益目標」
@@ -144,6 +167,11 @@ export function summarizeProject(
   const bnsCost = bnsCostSummaries.reduce((s, c) => s + c.landingForecast, 0)
   const bnsGrossProfit = bnsSell - bnsCost
   const grossMargin = bnsSell > 0 ? bnsGrossProfit / bnsSell : 0
+  const costBasis = costBasisOf(
+    bnsCostSummaries.reduce((s, c) => s + c.orderedAmount, 0),
+    bnsCostSummaries.reduce((s, c) => s + c.unorderedPlanned, 0),
+    bnsCostSummaries.reduce((s, c) => s + c.quotedAmount, 0),
+  )
 
   // 実行費用（自動）= BNS外予算の実行費用の合計 + BNS予算の原価の合計 + BNS利益 + 設計デザイン費用(社内)
   //   BNS利益・設計デザイン費用(社内)は、原価に含めない項目なので、その項目の売上（＝そのまま利益になる額）を使う
@@ -180,6 +208,7 @@ export function summarizeProject(
     bnsCost,
     bnsGrossProfit,
     grossMargin,
+    costBasis,
     targetProfit: project.target_profit,
     profitGap: bnsGrossProfit - project.target_profit,
     pmProfitTarget,

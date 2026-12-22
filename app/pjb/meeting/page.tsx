@@ -139,7 +139,8 @@ export default function MeetingPage() {
       const gap = c && hasBudgetKpi(p.business) && c.totalBudget > 0 ? c.executionBudget - c.totalBudget : null
       const budget: Budget = {
         gap, gapRate: gap !== null && c ? gap / c.totalBudget : null,
-        margin: c && c.bnsSell > 0 ? c.grossMargin : null,
+        margin: c && c.bnsSell > 0 && c.costBasis !== 'none' ? c.grossMargin : null,
+        noCost: !!c && c.bnsSell > 0 && c.costBasis === 'none',
       }
       const budgetBad = p.status !== '完了' && ((budget.gapRate ?? 0) > 0.01 || (budget.margin !== null && budget.margin < TARGET_MARGIN))
       // 完了した案件は、毎週の更新は求めない（リスクがあるから出ているだけ）
@@ -332,6 +333,7 @@ export default function MeetingPage() {
                 ? <div className="text-rose-600 text-[12px]" title={`BNS利益率の目標は${TARGET_MARGIN * 100}%`}>利益率 {(budget.margin * 100).toFixed(1)}%（{((budget.margin - TARGET_MARGIN) * 100).toFixed(1).replace('-', '−')}pt）</div>
                 : <div className="text-slate-400 text-[12px]">利益率 {(budget.margin * 100).toFixed(1)}%</div>
             )}
+            {budget.noCost && <div className="text-slate-400 text-[12px]" title="原価がまだ入っていないため、利益率は出していません">利益率 原価未入力</div>}
           </td>
           <td className="px-3 py-2.5">
             {/* 開いているリスクを、全部・1件ずつ・全文で出す。重要なものを上に、ペンディングは下に */}
@@ -456,7 +458,8 @@ export default function MeetingPage() {
                 利益率 {(budget.margin * 100).toFixed(1)}%{budget.margin < TARGET_MARGIN && `（${((budget.margin - TARGET_MARGIN) * 100).toFixed(1).replace('-', '−')}pt）`}
               </div>
             )}
-            {budget.gap === null && budget.margin === null && <div className="text-slate-300">—</div>}
+            {budget.noCost && <div className="text-slate-400" title="原価がまだ入っていないため、利益率は出していません">利益率 原価未入力</div>}
+            {budget.gap === null && budget.margin === null && !budget.noCost && <div className="text-slate-300">—</div>}
           </div>
         </div>
         {allRisks.length > 0 && (
