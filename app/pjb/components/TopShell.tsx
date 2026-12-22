@@ -42,7 +42,7 @@ export default function TopShell({ active, children }: { active: typeof TOP_TABS
   return (
     <div className="min-h-screen bg-slate-100 print:bg-white">
       {/* PC: 左サイドメニュー */}
-      <aside className="hidden lg:flex print:!hidden fixed inset-y-0 left-0 w-60 flex-col bg-[#17382f] border-r border-[#0f2a22] z-20">
+      <aside className="pjb-chrome hidden lg:flex print:!hidden fixed inset-y-0 left-0 w-60 flex-col bg-[#17382f] border-r border-[#0f2a22] z-20">
         <div className="px-4 pt-5 pb-4 border-b border-white/10">
           <div className="text-[11px] font-mono tracking-wide text-emerald-100/50">BARE NOTE STUDIO</div>
           <div className="mt-2 flex items-center gap-2">
@@ -68,7 +68,7 @@ export default function TopShell({ active, children }: { active: typeof TOP_TABS
       </aside>
 
       {/* スマホ・タブレット: 上のタブ */}
-      <header className="lg:hidden print:hidden sticky top-0 z-20 bg-white border-b border-slate-200">
+      <header className="pjb-chrome lg:hidden print:hidden sticky top-0 z-20 bg-white border-b border-slate-200">
         <div className="px-3 h-12 flex items-center gap-2 text-[15px] font-semibold text-slate-900"><BcsMark size={24} />Budget Control System</div>
         <nav className="flex gap-1.5 px-3 pb-2 overflow-x-auto no-scrollbar">
           {TOP_TABS.map(t => (
@@ -84,7 +84,7 @@ export default function TopShell({ active, children }: { active: typeof TOP_TABS
         </nav>
       </header>
 
-      <main className="lg:pl-60 print:!pl-0">{children}</main>
+      <main className="pjb-main lg:pl-60 print:!pl-0">{children}</main>
     </div>
   )
 }

@@ -222,7 +222,7 @@ export default function Shell({
   return (
     <div className="min-h-screen bg-slate-100 pb-24 print:min-h-0 print:pb-0 print:bg-white">
       {/* PC: 左サイドメニュー（lg以上のみ表示） */}
-      <aside className="hidden lg:flex print:!hidden fixed inset-y-0 left-0 w-60 flex-col bg-[#17382f] border-r border-[#0f2a22] z-20">
+      <aside className="pjb-chrome hidden lg:flex print:!hidden fixed inset-y-0 left-0 w-60 flex-col bg-[#17382f] border-r border-[#0f2a22] z-20">
         <div className="px-4 pt-4 pb-4 border-b border-white/10">
           <Link href="/pjb" className="text-[13px] text-emerald-100/70 hover:text-white">‹ 案件一覧</Link>
           <div className="mt-3 flex items-start gap-1.5 text-[16px] font-semibold text-white leading-snug break-words">
@@ -262,7 +262,7 @@ export default function Shell({
       </aside>
 
       {/* スマホ・タブレット: 上部ヘッダー＋横スクロールのタブ */}
-      <header className="lg:hidden print:hidden sticky top-0 z-20 bg-white border-b border-slate-200">
+      <header className="pjb-chrome lg:hidden print:hidden sticky top-0 z-20 bg-white border-b border-slate-200">
         <div className="flex items-center gap-2 px-3 h-12">
           <Link href="/pjb" className="text-slate-400 hover:text-slate-600 px-1 text-lg leading-none">‹</Link>
           <div className="flex-1 min-w-0">
@@ -292,7 +292,7 @@ export default function Shell({
         </nav>
       </header>
 
-      <main className="lg:pl-60 print:!pl-0">
+      <main className="pjb-main lg:pl-60 print:!pl-0">
         <div className={`${wide ? '' : 'max-w-[1240px]'} mx-auto px-3 sm:px-5 lg:px-8 pt-4 lg:pt-7 print:max-w-none print:px-0 print:pt-0`}>
           {group && group.members.length > 1 && (
             <div className="print:hidden flex flex-wrap gap-x-1 mb-4 border-b border-slate-200">
@@ -309,7 +309,7 @@ export default function Shell({
 
       <button
         onClick={() => setShowQuickAdd(true)}
-        className="print:hidden fixed bottom-5 right-5 w-14 h-14 rounded-full bg-blue-600 text-white text-2xl shadow-lg shadow-slate-900/20 flex items-center justify-center z-30 active:scale-95 transition-transform"
+        className="pjb-chrome print:hidden fixed bottom-5 right-5 w-14 h-14 rounded-full bg-blue-600 text-white text-2xl shadow-lg shadow-slate-900/20 flex items-center justify-center z-30 active:scale-95 transition-transform"
         aria-label="クイック入力"
       >
         ＋

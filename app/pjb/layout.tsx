@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import PinGate from './components/PinGate'
+import EmbedFlag from './components/EmbedFlag'
 
 export const metadata: Metadata = {
   title: 'Budget Control System',
@@ -15,6 +16,7 @@ export default function PjbLayout({ children }: { children: React.ReactNode }) {
       <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
       {/* eslint-disable-next-line @next/next/no-page-custom-font */}
       <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+      <EmbedFlag />
       <PinGate>{children}</PinGate>
     </div>
   )

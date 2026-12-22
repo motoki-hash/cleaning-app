@@ -727,6 +727,9 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showDone, setShowDone] = useState(false)
+  // 「スケジュール」を押したら、ページを移動せず、このパネルの左に横並びで開く
+  const [showSched, setShowSched] = useState(false)
+  const [schedWide, setSchedWide] = useState(false)
   const open = latestOpen
   const [nextAction, setNextAction] = useState('')
   const [baseDate, setBaseDate] = useState(project.baseline_open_date ?? '')
@@ -797,6 +800,18 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
   )
 
   return (
+    <>
+    {showSched && (
+      <div data-meeting-panel className={`print:hidden fixed top-0 bottom-0 z-[49] right-0 sm:right-[480px] bg-white border-l border-slate-200 shadow-2xl flex flex-col ${schedWide ? 'w-full sm:w-[calc(100vw-480px)]' : 'w-full sm:w-[min(1040px,calc(100vw-480px-40px))]'}`}>
+        <div className="shrink-0 border-b border-slate-100 px-4 py-2.5 flex items-center gap-2">
+          <div className="flex-1 min-w-0 text-[14px] font-semibold text-slate-900 truncate">スケジュール　<span className="font-normal text-slate-500">{nameOf(project)}</span></div>
+          <button onClick={() => setSchedWide(v => !v)} className="hidden sm:block px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50">{schedWide ? '狭くする' : '広くする'}</button>
+          <a href={`/pjb/${project.id}/schedule`} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50">新しいタブで開く ↗</a>
+          <button onClick={() => setShowSched(false)} className="px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50">スケジュールを閉じる</button>
+        </div>
+        <iframe key={project.id} src={`/pjb/${project.id}/schedule?embed=1`} title="スケジュール" className="flex-1 w-full border-0 bg-slate-100" />
+      </div>
+    )}
     <div data-meeting-panel className="print:hidden fixed top-0 right-0 bottom-0 z-50 w-full sm:w-[480px] bg-white border-l border-slate-200 shadow-2xl overflow-y-auto">
       <div className="sticky top-0 z-10 bg-white border-b border-slate-100 px-4 py-3 flex items-start gap-2">
         <div className="flex-1">
@@ -804,7 +819,7 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
           <div className="text-[12px] text-slate-500 mt-0.5">担当 {project.pm_name || '未設定'}　／　OPEN予定 {open ? `${open.approx ? '約 ' : ''}${fmtYmdJa(open.date)}` : '未設定'}</div>
           <div className="flex gap-3 mt-1 text-[12.5px]">
             <a href={`/pjb/${project.id}`} className="text-blue-600 hover:underline">案件ページ ›</a>
-            <a href={`/pjb/${project.id}/schedule`} className="text-blue-600 hover:underline">スケジュール ›</a>
+            <button type="button" onClick={() => setShowSched(v => !v)} className={`hover:underline ${showSched ? 'text-slate-900 font-semibold' : 'text-blue-600'}`} title="押すと、スケジュールを横に開きます">スケジュール {showSched ? '‹' : '›'}</button>
             <a href={`/pjb/${project.id}/budget`} className="text-blue-600 hover:underline">予実管理 ›</a>
             <a href={`/pjb/${project.id}/risks`} className="text-blue-600 hover:underline">リスク・決定 ›</a>
           </div>
@@ -932,5 +947,6 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
         </section>
       </div>
     </div>
+    </>
   )
 }
