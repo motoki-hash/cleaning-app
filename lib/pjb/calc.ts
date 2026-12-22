@@ -92,6 +92,12 @@ export function summarizeCategory(
 // 原価の確かさ。金額の計算は変えず、いまの発注の状態から自動で判定する（表示用）
 //   none＝原価の入力なし／provisional＝仮（見積依頼中・みなし額だけ）／adjusting＝調整中（見積受領・発注待ち、または一部だけ発注済）／confirmed＝確定（すべて発注済以降）
 export type CostBasis = 'none' | 'provisional' | 'adjusting' | 'confirmed'
+// 内訳1行ごとの確かさ：見積依頼中＝仮、見積受領・発注待ち＝調整中、発注済以降＝確定
+export function orderBasisOf(status: string): CostBasis {
+  if (status === '見積依頼中') return 'provisional'
+  if (QUOTED_STATUSES.has(status)) return 'adjusting'
+  return 'confirmed'
+}
 export const COST_BASIS_LABEL: Record<CostBasis, string> = { none: '原価未入力', provisional: '仮', adjusting: '調整中', confirmed: '確定' }
 export const COST_BASIS_HINT: Record<CostBasis, string> = {
   none: '原価がまだ1円も入っていません。利益率は出していません',

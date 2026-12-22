@@ -8,7 +8,7 @@ import Shell from '../../components/Shell'
 import PjBudgetKpis from '../../components/PjBudgetKpis'
 import { KpiCard, StatePill, SectionTitle, EmptyState, InlineAmount, InlineText, MoneyInput, isCommitEnter } from '../../components/ui'
 import { useProjectData, findOrCreateVendor } from '@/lib/pjb/useProjectData'
-import { summarizeCategory, summarizeProject, categorySales, orderProgress, costBasisOf, type CostBasis } from '@/lib/pjb/calc'
+import { summarizeCategory, summarizeProject, categorySales, orderProgress, costBasisOf, orderBasisOf, type CostBasis } from '@/lib/pjb/calc'
 import CostBasisBadge from '../../components/CostBasisBadge'
 import { logActivity } from '@/lib/pjb/activity'
 import { formatYen, formatSignedYen, formatPercent, formatDate } from '@/lib/pjb/format'
@@ -30,6 +30,11 @@ const STATUS_TONE: Record<string, string> = {
 type EditableField = 'original_budget'
 
 const COST_BASIS_SHORT: Record<CostBasis, string> = { none: '未入力', provisional: '仮', adjusting: '調整中', confirmed: '確定' }
+// BNS外予算：実行費用の確かさ（内訳の状態から自動）。実行費用が0円の項目は出さない
+const extBasisOf = (s: CategorySummary): CostBasis => s.effectiveBudget > 0 ? costBasisOf(s.orderedAmount, s.unorderedPlanned, s.quotedAmount) : 'none'
+const extGroupBasisOf = (list: CategorySummary[]): CostBasis => list.reduce((t, c) => t + c.effectiveBudget, 0) > 0
+  ? costBasisOf(list.reduce((t, c) => t + c.orderedAmount, 0), list.reduce((t, c) => t + c.unorderedPlanned, 0), list.reduce((t, c) => t + c.quotedAmount, 0))
+  : 'none'
 
 // 0円はうすく表示して、値のある行が目立つようにする
 const zeroMute = (v: number, tone: string) => (v === 0 ? 'text-slate-300' : tone)
@@ -123,7 +128,7 @@ export default function BudgetPage() {
           </>
         )
       })()}
-      <p className="text-[12.5px] text-slate-500 mb-2"><b className="text-slate-700">金額はすべて税別で入力・表示します。</b>金額の欄は、計算式も入力できます（例：150万+30万、1200000*1.1）。当初予算はセルをタップして編集できます。BNS外予算の実行費用は、カテゴリー名をタップして開く「内訳」の登録・編集・削除だけで変わります（直接入力はできません）。BNS予算は、項目の行をクリックして、「売上の内訳」と「原価の内訳」をそれぞれ複数行で入力します（利益は売上−原価で自動計算）</p>
+      <p className="text-[12.5px] text-slate-500 mb-2"><b className="text-slate-700">金額はすべて税別で入力・表示します。</b>金額の欄は、計算式も入力できます（例：150万+30万、1200000*1.1）。当初予算はセルをタップして編集できます。BNS外予算の実行費用は、カテゴリー名をタップして開く「内訳」の登録・編集・削除だけで変わります（直接入力はできません）。実行費用の横の「仮・調整中・確定」は、内訳の状態から自動で出ます。BNS予算は、項目の行をクリックして、「売上の内訳」と「原価の内訳」をそれぞれ複数行で入力します（利益は売上−原価で自動計算）</p>
 
       {groups.map(([group, list]) => group === 'BNS予算' ? (
         <BnsSection
@@ -153,7 +158,7 @@ export default function BudgetPage() {
                 <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3">
                   <div className="text-[13.5px] font-semibold text-slate-700 mb-1.5">{group} 合計</div>
                   <Row label="当初予算合計" value={formatYen(list.reduce((s, c) => s + c.category.original_budget, 0))} />
-                  <Row label="実行費用合計" value={formatYen(list.reduce((s, c) => s + c.effectiveBudget, 0))} />
+                  <Row label={extGroupBasisOf(list) !== 'none' ? `実行費用合計（${COST_BASIS_SHORT[extGroupBasisOf(list)]}）` : '実行費用合計'} value={formatYen(list.reduce((s, c) => s + c.effectiveBudget, 0))} />
                   <Row
                     label="当初予算との差額（実行費用が未入力の項目を除く。PJ予備費は含む）"
                     value={formatSignedYen(list.reduce((t, c) => t + (diffFromOriginal(c) ?? 0), 0))}
@@ -188,6 +193,7 @@ export default function BudgetPage() {
                             <InlineAmount value={s.category.original_budget} formulaKey={`cat:${s.category.id}:original`} onCommit={v => updateField(s.category, 'original_budget', v)} />
                           </td>
                           <td className={`px-3 py-3 text-right tabular-nums font-bold ${zeroMute(s.effectiveBudget, 'text-slate-900')}`}>
+                            {extBasisOf(s) !== 'none' && <CostBasisBadge basis={extBasisOf(s)} className="mr-2 align-middle font-normal" />}
                             {formatYen(s.effectiveBudget)}
                           </td>
                           <td className="px-3 py-3 text-right tabular-nums font-semibold">
@@ -223,6 +229,7 @@ export default function BudgetPage() {
                         {formatYen(list.reduce((s, c) => s + c.category.original_budget, 0))}
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums font-bold text-slate-900">
+                        {extGroupBasisOf(list) !== 'none' && <CostBasisBadge basis={extGroupBasisOf(list)} className="mr-2 align-middle font-normal" />}
                         {formatYen(list.reduce((s, c) => s + c.effectiveBudget, 0))}
                       </td>
                       <td className="px-3 py-3 text-right tabular-nums font-bold whitespace-nowrap" title="実行費用が未入力の項目は除いた合計">
@@ -531,7 +538,7 @@ function MobileCard({
         <StatePill state={s.state} />
       </div>
       <EditableRow label="当初予算" value={s.category.original_budget} onCommit={v => onCommit(s.category, 'original_budget', v)} />
-      <Row label="実行費用" value={formatYen(s.effectiveBudget)} strong />
+      <Row label={extBasisOf(s) !== 'none' ? `実行費用（${COST_BASIS_SHORT[extBasisOf(s)]}）` : '実行費用'} value={formatYen(s.effectiveBudget)} strong />
       {(() => { const d = diffFromOriginal(s); return <Row label="当初との差額" value={d === null ? '—' : formatSignedYen(d)} muted={d === null} /> })()}
       <div className="flex items-center justify-between py-0.5 text-[13.5px]">
         <span className="text-slate-500">発注</span>
@@ -622,6 +629,7 @@ function CategoryBreakdown({
               >
                 {ORDER_STATUSES.map(st => <option key={st} value={st}>{st}</option>)}
               </select>
+              <CostBasisBadge basis={orderBasisOf(o.status)} />
               {PRE_ORDER_STATUSES.has(o.status) && (
                 <button
                   onClick={() => markOrderPlaced(o, projectId).then(onChanged)}
@@ -681,6 +689,7 @@ function CategoryBreakdown({
           {saving ? '追加中…' : '＋ 追加'}
         </button>
       </div>
+      <p className="text-[12px] text-slate-400">追加した内訳は「見積依頼中」＝<b className="font-medium text-slate-500">仮</b>として入ります。見積が来たら「見積受領」（調整中）、発注したら「発注済」（確定）に変えると、実行費用の横の表示も自動で変わります。</p>
       {error && <p className="text-[12.5px] text-rose-600">{error}</p>}
     </div>
   )
