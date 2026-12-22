@@ -1034,7 +1034,7 @@ export default function SchedulePage() {
           </>
         ) : kind === 'rough' ? (
           <>
-            <Field key={activeSchedule?.id ?? 'rough'} label="1ヶ月目の開始日（基準日）" value={baseYmd || ''} type="date" onSave={v => saveBaseDate(v || null)} />
+            <Field key={`base-${activeSchedule?.id ?? 'rough'}`} label="1ヶ月目の開始日（基準日）" value={baseYmd || ''} type="date" onSave={v => saveBaseDate(v || null)} />
             <div className="grid gap-1">
               <span className="text-[12px] text-slate-500">OPEN予定（概算）</span>
               <div className="flex items-center gap-1.5">
