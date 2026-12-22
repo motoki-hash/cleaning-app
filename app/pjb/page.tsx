@@ -171,6 +171,9 @@ const SORT_LABELS: Record<SortKey, string> = {
 
 type Filter = '全て' | '未着手' | '進行中' | '完了' | '予算超過' | '要対応あり' | '今期売上'
 
+// 担当者の絞り込みの候補に出さない名前（案件への割り当てはそのまま。リソース管理にも影響しない）
+const PERSON_FILTER_HIDDEN = ['moss', '山本 健二', '未定']
+
 export default function PjbHomePage() {
   const router = useRouter()
   const [checked, setChecked] = useState(authState.checked)
@@ -194,7 +197,7 @@ export default function PjbHomePage() {
     if (f && ['未着手', '進行中', '完了', '予算超過', '要対応あり', '今期売上'].includes(f)) setFilter(f)
     const bz = q.get('biz')
     if (bz) setBusinessFilter(bz)
-    try { setPerson(window.localStorage.getItem('pjb-list-person') || '') } catch { /* 保存できなくても使える */ }
+    try { const v = window.localStorage.getItem('pjb-list-person') || ''; setPerson(PERSON_FILTER_HIDDEN.includes(v) ? '' : v) } catch { /* 保存できなくても使える */ }
   }, [])
 
   useEffect(() => {
@@ -255,7 +258,7 @@ export default function PjbHomePage() {
   // 担当者の候補：進行管理・品質管理・デザインのどれかに入っている人。いまの事業の絞り込みに関係なく、全案件から集める
   const people = useMemo(() => {
     const count = new Map<string, number>()
-    for (const c of cards) for (const n of new Set([...c.pmNames, ...c.qaNames, ...c.designNames])) count.set(n, (count.get(n) ?? 0) + 1)
+    for (const c of cards) for (const n of new Set([...c.pmNames, ...c.qaNames, ...c.designNames])) { if (!PERSON_FILTER_HIDDEN.includes(n)) count.set(n, (count.get(n) ?? 0) + 1) }
     return Array.from(count.entries()).sort((a, b) => a[0].localeCompare(b[0], 'ja'))
   }, [cards])
   const choosePerson = (n: string) => {
