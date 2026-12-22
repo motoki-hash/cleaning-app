@@ -163,7 +163,7 @@ export default function SettingsView({
               </tr>
             </thead>
             <tbody>
-              {PHASES.map(p => (
+              {PHASES.filter(p => p !== 'done').map(p => (
                 <tr key={p} className="border-t border-slate-100">
                   <td className="py-1.5 pr-3 text-slate-800">{PHASE_LABEL[p]}</td>
                   {RESOURCE_ROLES.map(r => (
