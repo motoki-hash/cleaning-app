@@ -11,6 +11,7 @@ export type Row = {
   baseline: Date | null; diff: number | null   // 当初OPEN日／最新の見込みとの差（日。プラス＝遅れ）
   budget: Budget; budgetBad: boolean
   top: Risk | null; moreRisks: number; nextAction: string
+  riskNext: { title: string; text: string } | null; updNext: string   // 一覧に出す「次の一手」の出どころ別（リスク／案件の更新）
   affectsOpen: boolean; overdue: boolean; major: boolean; decision: boolean
 }
 

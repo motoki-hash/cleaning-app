@@ -151,6 +151,8 @@ export default function MeetingPage() {
         empty: !last && list.length === 0 && !autoBy.get(p.id) && !open && !baseline,
         baseline, diff, budget, budgetBad, top, moreRisks: Math.max(list.length - 1, 0),
         nextAction: (top?.next_action?.trim() || last?.next_action?.trim() || ''),
+        riskNext: (() => { const x = list.find(r => r.next_action?.trim()); return x ? { title: x.title, text: x.next_action!.trim() } : null })(),
+        updNext: last?.next_action?.trim() || '',
         affectsOpen: list.some(r => r.affects_open), overdue: list.some(r => riskIsOverdue(r, today)),
         major: list.some(riskIsMajor), decision: list.some(riskNeedsDecision),
       }
@@ -275,7 +277,7 @@ export default function MeetingPage() {
   const riskOrder = (x: { kind: string; severity?: string | null }) => (isPendingKind(x.kind) ? 10 : 0) + (({ S: 0, A: 1, B: 2, C: 3 } as Record<string, number>)[x.severity ?? ''] ?? 4)
   const COLS = 6
   const renderRow = (r: Row, inGroup: boolean) => {
-    const { p, last, fresh, open, level, rc, pc, baseline, diff, budget, nextAction } = r
+    const { p, last, fresh, open, level, rc, pc, baseline, diff, budget, riskNext, updNext } = r
     const allRisks = risksBy.get(p.id) ?? []
     const auto = autoBy.get(p.id)
     const pi = phaseIndex(auto?.phase ?? last?.phase)
@@ -361,7 +363,18 @@ export default function MeetingPage() {
                 {last && <span className={`inline-block px-2 py-0.5 rounded-md border text-[12px] ${HEALTH_CLS[last.health] ?? ''}`}>{last.health}</span>}
                 {freshLabel && <span className={`text-[11.5px] whitespace-nowrap ${fresh === 'fresh' ? 'text-emerald-700' : 'text-rose-600'}`}>{freshLabel}</span>}
               </div>
-              {nextAction && <div className="mt-1.5 text-slate-900 whitespace-pre-wrap break-words leading-snug"><span className="mr-1 text-[11.5px] text-slate-400">次</span>{nextAction}</div>}
+              {riskNext && (
+                <div className="mt-1.5 leading-snug">
+                  <div className="text-[11px] text-slate-400 truncate" title={`リスク「${riskNext.title}」のネクストアクション`}>次の一手（リスク：{riskNext.title}）</div>
+                  <div className="text-slate-900 whitespace-pre-wrap break-words">{riskNext.text}</div>
+                </div>
+              )}
+              {updNext && (
+                <div className="mt-1.5 leading-snug">
+                  <div className="text-[11px] text-slate-400">次の一手（案件の更新）</div>
+                  <div className="text-slate-900 whitespace-pre-wrap break-words">{updNext}</div>
+                </div>
+              )}
               {last?.body && <div className="mt-1 text-[12px] text-slate-500 leading-snug line-clamp-2" title={last.body}>{last.body}</div>}
             </div>
           </td>
@@ -391,7 +404,8 @@ export default function MeetingPage() {
 
   // カード表示：1案件を1枚に。項目名をつけて、リスクと次の一手は全文で出す
   const renderCard = (r: Row, inGroup: boolean) => {
-    const { p, last, fresh, open, level, baseline, diff, budget, nextAction } = r
+    const { p, last, fresh, open, level, baseline, diff, budget, riskNext, updNext } = r
+    const nextAction = riskNext?.text || updNext
     const allRisks = risksBy.get(p.id) ?? []
     const auto = autoBy.get(p.id)
     const pi = phaseIndex(auto?.phase ?? last?.phase)
@@ -484,9 +498,10 @@ export default function MeetingPage() {
             </div>
           </div>
         )}
-        {(nextAction || last?.body) && (
+        {(riskNext || updNext || last?.body) && (
           <div className="px-4 py-3 border-t border-slate-200 bg-slate-50/70 text-[13px] leading-snug">
-            {nextAction && (<><div className={label}>次の一手</div><div className="text-slate-900 whitespace-pre-wrap break-words">{nextAction}</div></>)}
+            {riskNext && (<><div className={label}>次の一手（リスク：{riskNext.title}）</div><div className="text-slate-900 whitespace-pre-wrap break-words">{riskNext.text}</div></>)}
+            {updNext && (<><div className={`${label} ${riskNext ? 'mt-2' : ''}`}>次の一手（案件の更新）</div><div className="text-slate-900 whitespace-pre-wrap break-words">{updNext}</div></>)}
             {last?.body && <div className={`${nextAction ? 'mt-2' : ''} text-slate-500 whitespace-pre-wrap break-words`}><span className="mr-1 text-[11.5px] text-slate-400">ひと言</span>{last.body}</div>}
           </div>
         )}
@@ -802,6 +817,7 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
         <span className={`shrink-0 mt-0.5 px-1.5 py-0.5 rounded border text-[11px] ${kindCls(r.kind)}`}>{isPendingKind(r.kind) ? 'ペンディング' : riskKindLabel(r.kind)}</span>
         <span className="flex-1 text-[13px] text-slate-900 leading-snug whitespace-pre-wrap">{r.title}</span>
       </div>
+      {r.next_action?.trim() && <div className="mt-1.5 text-[12.5px] text-slate-700 whitespace-pre-wrap leading-snug"><span className="mr-1 text-[11.5px] text-slate-400">次の一手</span>{r.next_action.trim()}</div>}
       <div className="text-[12px] text-slate-400 mt-1">{r.status}{r.owner ? `　担当 ${r.owner}` : ''}{r.due_date ? `　期限 ${r.due_date.slice(5).replace('-', '/')}` : ''}</div>
     </button>
   )
