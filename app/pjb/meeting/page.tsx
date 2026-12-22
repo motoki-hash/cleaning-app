@@ -734,6 +734,15 @@ function Tile({ label, value, sub, tone, active, onClick }: { label: string; val
   return onClick ? <button type="button" onClick={onClick} className={base}>{body}</button> : <div className={base}>{body}</div>
 }
 
+// 案件の詳細パネルから、横に開く画面
+type SideKey = 'overview' | 'schedule' | 'budget' | 'risks'
+const SIDE_TABS: Array<{ key: SideKey; label: string; path: string }> = [
+  { key: 'overview', label: '案件ページ', path: '' },
+  { key: 'schedule', label: 'スケジュール', path: '/schedule' },
+  { key: 'budget', label: '予実管理', path: '/budget' },
+  { key: 'risks', label: 'リスク・決定', path: '/risks' },
+]
+
 // ---- 案件の詳細パネル（更新の入力・リスク／ペンディング・履歴）----
 function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, onChanged, onClose, onOpenRisk, onNewRisk }: {
   project: Project; updates: StatusUpdate[]; risks: Risk[]; ready: boolean; phase2: boolean; latestOpen: ReturnType<typeof openDateOf>; autoPhase: string | null; onChanged: () => void; onClose: () => void
@@ -747,8 +756,9 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showDone, setShowDone] = useState(false)
-  // 「スケジュール」を押したら、ページを移動せず、このパネルの左に横並びで開く
-  const [showSched, setShowSched] = useState(false)
+  // 「案件ページ」「スケジュール」「予実管理」「リスク・決定」を押したら、ページを移動せず、このパネルの左に横並びで開く
+  const [side, setSide] = useState<SideKey | null>(null)
+  const showSched = side !== null
   // スケジュールの横幅（px）。左の縁をつかんで動かす。決めた幅は覚えておく
   const [schedW, setSchedW] = useState<number | null>(null)
   const [schedDrag, setSchedDrag] = useState(false)
@@ -837,13 +847,18 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
           onPointerUp={e => { e.currentTarget.releasePointerCapture(e.pointerId); setSchedDrag(false); try { if (schedW) localStorage.setItem('pjb-meeting-sched-w', String(Math.round(schedW))) } catch { /* 保存できなくても動く */ } }}
           onDoubleClick={() => { setSchedW(null); try { localStorage.removeItem('pjb-meeting-sched-w') } catch { /* 無視 */ } }}
         />
-        <div className="shrink-0 border-b border-slate-100 px-4 py-2.5 flex items-center gap-2">
-          <button onClick={() => setShowSched(false)} className="px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50">‹ 詳細に戻る</button>
-          <div className="flex-1 min-w-0 text-[14px] font-semibold text-slate-900 truncate">スケジュール　<span className="font-normal text-slate-500">{nameOf(project)}</span></div>
-          <a href={`/pjb/${project.id}/schedule`} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50">新しいタブで開く ↗</a>
-          <button onClick={onClose} className="px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50">閉じる（Esc）</button>
+        <div className="shrink-0 border-b border-slate-100 px-4 py-2.5 flex flex-wrap items-center gap-2">
+          <button onClick={() => { setSide(null); onChanged() }} title="横の画面で直したことを、一覧にも反映します" className="px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50">‹ 詳細に戻る</button>
+          <div className="flex-1 min-w-0 text-[14px] font-semibold text-slate-900 truncate">{nameOf(project)}</div>
+          <div className="flex gap-1">
+            {SIDE_TABS.map(t => (
+              <button key={t.key} type="button" onClick={() => setSide(t.key)} className={`px-2.5 py-1 rounded-lg border text-[12.5px] whitespace-nowrap ${side === t.key ? 'bg-slate-900 text-white border-slate-900' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>{t.label}</button>
+            ))}
+          </div>
+          <a href={`/pjb/${project.id}${SIDE_TABS.find(t => t.key === side)?.path ?? ''}`} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50 whitespace-nowrap">新しいタブで開く ↗</a>
+          <button onClick={onClose} className="px-2.5 py-1 rounded-lg border border-slate-200 text-[12.5px] text-slate-600 hover:bg-slate-50 whitespace-nowrap">閉じる（Esc）</button>
         </div>
-        <iframe key={project.id} src={`/pjb/${project.id}/schedule?embed=1`} title="スケジュール" className={`flex-1 w-full border-0 bg-slate-100 ${schedDrag ? 'pointer-events-none' : ''}`} />
+        <iframe key={`${project.id}:${side}`} src={`/pjb/${project.id}${SIDE_TABS.find(t => t.key === side)?.path ?? ''}?embed=1`} title={SIDE_TABS.find(t => t.key === side)?.label} className={`flex-1 w-full border-0 bg-slate-100 ${schedDrag ? 'pointer-events-none' : ''}`} />
       </div>
     )}
     <div data-meeting-panel className={`${showSched ? 'hidden ' : ''}print:hidden fixed top-0 right-0 bottom-0 z-50 w-full sm:w-[480px] bg-white border-l border-slate-200 shadow-2xl overflow-y-auto`}>
@@ -852,10 +867,9 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
           <div className="text-[16px] font-semibold text-slate-900 leading-tight">{nameOf(project)}</div>
           <div className="text-[12px] text-slate-500 mt-0.5">担当 {project.pm_name || '未設定'}　／　OPEN予定 {open ? `${open.approx ? '約 ' : ''}${fmtYmdJa(open.date)}` : '未設定'}</div>
           <div className="flex gap-3 mt-1 text-[12.5px]">
-            <a href={`/pjb/${project.id}`} className="text-blue-600 hover:underline">案件ページ ›</a>
-            <button type="button" onClick={() => setShowSched(v => !v)} className={`hover:underline ${showSched ? 'text-slate-900 font-semibold' : 'text-blue-600'}`} title="押すと、スケジュールを横に開きます">スケジュール {showSched ? '‹' : '›'}</button>
-            <a href={`/pjb/${project.id}/budget`} className="text-blue-600 hover:underline">予実管理 ›</a>
-            <a href={`/pjb/${project.id}/risks`} className="text-blue-600 hover:underline">リスク・決定 ›</a>
+            {SIDE_TABS.map(t => (
+              <button key={t.key} type="button" onClick={() => setSide(t.key)} className="text-blue-600 hover:underline" title={`押すと、${t.label}を横に開きます`}>{t.label} ›</button>
+            ))}
           </div>
         </div>
         <button onClick={onClose} className="px-2.5 py-1 rounded-lg border border-slate-200 text-[13px] text-slate-600 hover:bg-slate-50">閉じる（Esc）</button>
