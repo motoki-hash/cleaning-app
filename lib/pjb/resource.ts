@@ -4,33 +4,65 @@ import { parseYmd, addDays, roughWeekStart } from './schedule'
 export const RESOURCE_ROLES = ['進行管理', '品質管理', 'デザイン'] as const
 export type ResourceRole = typeof RESOURCE_ROLES[number]
 
-// 案件の月ごとの段階。係数は「役割×フェーズ」の表で持つ
-export const PHASES = ['plan', 'stay', 'construction', 'closing', 'openMonth', 'done'] as const
+// 案件の月ごとの段階。係数は「役割×フェーズ」の表で持つ。
+// フェーズは、概算スケジュール（確定版）の「分類」に紐づく。ステイ期間・オープン月・案件完了後は、日付で決まる
+export const PHASES = ['plan_design', 'budget_contract', 'admin', 'construction', 'correction', 'inspection', 'open_prep', 'operation', 'stay', 'openMonth', 'done'] as const
 export type Phase = typeof PHASES[number]
 export const PHASE_LABEL: Record<Phase, string> = {
-  plan: '計画・デザイン・見積調整・契約',
+  plan_design: '企画・設計',
+  budget_contract: '予算・契約',
+  admin: '行政関連',
+  construction: '工事',
+  correction: '是正',
+  inspection: '検査',
+  open_prep: 'OPEN準備',
+  operation: '運営',
   stay: 'ステイ期間',
-  construction: '工事期間',
-  closing: '竣工検査・是正・開業準備',
   openMonth: 'オープン月',
   done: '案件完了後',
 }
-export const PHASE_SHORT: Record<Phase, string> = { plan: '計画', stay: 'ステイ', construction: '工事', closing: '竣工・開業準備', openMonth: 'オープン月', done: '完了後' }
+export const PHASE_SHORT: Record<Phase, string> = { ...PHASE_LABEL, stay: 'ステイ', done: '完了後' }
 export const PHASE_COLOR: Record<Phase, string> = {
-  plan: 'bg-sky-300', stay: 'bg-violet-300', construction: 'bg-emerald-400', closing: 'bg-rose-300', openMonth: 'bg-amber-400', done: 'bg-slate-200',
+  plan_design: 'bg-sky-300', budget_contract: 'bg-sky-200', admin: 'bg-indigo-300', construction: 'bg-emerald-400', correction: 'bg-teal-500',
+  inspection: 'bg-rose-400', open_prep: 'bg-pink-300', operation: 'bg-orange-300', stay: 'bg-violet-300', openMonth: 'bg-amber-400', done: 'bg-slate-200',
 }
-// デザイン担当だけ、竣工以降の呼び名が違う（係数の置き場所は同じ）
-export const phaseLabelFor = (role: ResourceRole, p: Phase) => (role === 'デザイン' && p === 'closing' ? '工事終了後' : PHASE_LABEL[p])
+// （互換のため残す）以前は、役割ごとにフェーズの呼び名を変えていた。いまは、どの役割でも同じ
+export const phaseLabelFor = (_role: ResourceRole, p: Phase) => PHASE_LABEL[p]
 
-export type CoefTable = Record<ResourceRole, Record<Phase, number>>
-export const DEFAULT_COEFS: CoefTable = {
+// 工程表の「分類」と、フェーズの対応。是正は、分類「工事」の濃い緑のバー
+const PHASE_OF_CATEGORY: Record<string, Phase> = {
+  '企画・設計': 'plan_design', '予算・契約': 'budget_contract', '行政関連': 'admin', '工事': 'construction', '是正': 'correction',
+  '検査': 'inspection', 'OPEN準備': 'open_prep', '運営': 'operation',
+}
+export const phaseOfBar = (b: { category: string; color: string }): Phase | null =>
+  b.category === '工事' && b.color === 'darkgreen' ? 'correction' : (PHASE_OF_CATEGORY[b.category] ?? null)
+// 複数の分類が同じ日に動いているとき、画面に出す色・同点のときの優先（全体会議と同じく、進んだものを先に）
+const DISPLAY_ORDER: readonly Phase[] = ['inspection', 'construction', 'correction', 'budget_contract', 'plan_design', 'admin', 'open_prep', 'operation', 'stay', 'openMonth', 'done']
+
+// ---- 係数の表 ----
+// 以前の6段階の表（計画・ステイ・工事・竣工〜開業準備・オープン月・完了後）。保存済みの値は消さずに残し、新しい表の初期値の元にする
+export type LegacyPhase = 'plan' | 'stay' | 'construction' | 'closing' | 'openMonth' | 'done'
+export const LEGACY_PHASES: readonly LegacyPhase[] = ['plan', 'stay', 'construction', 'closing', 'openMonth', 'done']
+export const LEGACY_DEFAULT_COEFS: Record<ResourceRole, Record<LegacyPhase, number>> = {
   進行管理: { plan: 1, stay: 0.3, construction: 0.5, closing: 1, openMonth: 1, done: 0 },
   品質管理: { plan: 1, stay: 0.3, construction: 0.5, closing: 1, openMonth: 1, done: 0 },
   デザイン: { plan: 1, stay: 0, construction: 1, closing: 0.5, openMonth: 0.3, done: 0 },
 }
+const LEGACY_SOURCE: Record<Phase, LegacyPhase> = {
+  plan_design: 'plan', budget_contract: 'plan', admin: 'plan', construction: 'construction', correction: 'closing', inspection: 'closing',
+  open_prep: 'closing', operation: 'closing', stay: 'stay', openMonth: 'openMonth', done: 'done',
+}
 
+export type CoefTable = Record<ResourceRole, Record<Phase, number>>
+export const DEFAULT_COEFS: CoefTable = {
+  進行管理: {} as Record<Phase, number>, 品質管理: {} as Record<Phase, number>, デザイン: {} as Record<Phase, number>,
+}
+for (const r of ['進行管理', '品質管理', 'デザイン'] as const) for (const p of PHASES) DEFAULT_COEFS[r][p] = LEGACY_DEFAULT_COEFS[r][LEGACY_SOURCE[p]]
+
+// 保存の形：phase_coefs[役割] に、以前の6段階の値（plan など）と、新しい表（v2）が入る
+export type PhaseCoefsRaw = Partial<Record<ResourceRole, Record<string, unknown>>>
 export type ResourceSettings = {
-  phase_coefs: Partial<Record<ResourceRole, Partial<Record<Phase, number>>>>
+  phase_coefs: PhaseCoefsRaw
   th_spare: number
   th_warn: number
   th_danger: number
@@ -41,14 +73,26 @@ export type ResourceSettings = {
 export const DEFAULT_SETTINGS: ResourceSettings = {
   phase_coefs: {}, th_spare: 0.8, th_warn: 1.0, th_danger: 1.2, hire_lead_months: 3, structural_months: 3, new_hire_fte: 3,
 }
+const num = (v: unknown): number | null => (typeof v === 'number' && isFinite(v) ? v : null)
 export function resolveCoefs(s: ResourceSettings): CoefTable {
   const out = {} as CoefTable
   for (const r of RESOURCE_ROLES) {
     out[r] = {} as Record<Phase, number>
+    const raw = s.phase_coefs?.[r] ?? {}
+    const v2 = raw.v2 && typeof raw.v2 === 'object' ? raw.v2 as Record<string, unknown> : null
     for (const p of PHASES) {
-      const v = s.phase_coefs?.[r]?.[p]
-      out[r][p] = typeof v === 'number' && isFinite(v) ? v : DEFAULT_COEFS[r][p]
+      // 新しい表を一度でも保存していれば、その値（なければ初期値）。まだなら、以前の6段階の値を元にする
+      out[r][p] = v2 ? (num(v2[p]) ?? DEFAULT_COEFS[r][p]) : (num(raw[LEGACY_SOURCE[p]]) ?? DEFAULT_COEFS[r][p])
     }
+  }
+  return out
+}
+// 以前の6段階の係数（旧方式との比較用。値は変わらない）
+export function resolveLegacyCoefs(s: ResourceSettings): Record<ResourceRole, Record<LegacyPhase, number>> {
+  const out = {} as Record<ResourceRole, Record<LegacyPhase, number>>
+  for (const r of RESOURCE_ROLES) {
+    out[r] = {} as Record<LegacyPhase, number>
+    for (const p of LEGACY_PHASES) out[r][p] = num(s.phase_coefs?.[r]?.[p]) ?? LEGACY_DEFAULT_COEFS[r][p]
   }
   return out
 }
@@ -75,6 +119,8 @@ export type Timeline = {
   openDate: Date | null
   stayStart: Date | null
   stayEnd: Date | null         // この日の前日まで
+  spans: Array<{ phase: Phase; start: Date; end: Date }>   // 工程表（確定版）のバー。分類ごとの期間（endは、その日の前日まで）
+  dayCache?: Map<number, Phase[]>
 }
 
 const monthStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1)
@@ -105,11 +151,63 @@ export function buildTimeline(project: ProjectRow, bars: RoughBar[]): Timeline {
 
   const stayStart = project.stay_start ? monthStart(parseYmd(project.stay_start)) : null
   const stayEnd = project.stay_end ? nextMonth(parseYmd(project.stay_end)) : null
-  return { projectId: project.id, ok: reasons.length === 0, reasons, planStart, constStart, constEnd, openDate, stayStart, stayEnd }
+  const spans: Timeline['spans'] = []
+  if (base) for (const b of valid) {
+    const phase = phaseOfBar(b)
+    if (phase) spans.push({ phase, start: roughWeekStart(base, b.start_week!), end: roughWeekStart(base, b.start_week! + b.length_weeks!) })
+  }
+  return { projectId: project.id, ok: reasons.length === 0, reasons, planStart, constStart, constEnd, openDate, stayStart, stayEnd, spans }
 }
 
-// その日の案件のフェーズ。まだ始まっていなければ null
+// その日に動いているフェーズ（複数ありうる）。まだ始まっていなければ空。
+// ステイ期間・オープン月・案件完了後は、日付で決まる（ほかの分類より優先）。それ以外は、工程表（確定版）で、その日に動いている分類。
+// どの工程もない日は、直前に終わった工程の分類を引き継ぐ
+export function phasesOn(tl: Timeline, d: Date): Phase[] {
+  if (!tl.ok || !tl.planStart || !tl.constStart || !tl.constEnd || !tl.openDate) return []
+  const cache = tl.dayCache ?? (tl.dayCache = new Map())
+  const key = d.getTime()
+  const hit = cache.get(key)
+  if (hit) return hit
+  const oms = monthStart(tl.openDate), ome = nextMonth(tl.openDate)
+  let out: Phase[]
+  if (d >= ome) out = ['done']
+  else if (d >= oms) out = ['openMonth']
+  else if (d < tl.planStart) out = []
+  else if (tl.stayStart && tl.stayEnd && d >= tl.stayStart && d < tl.stayEnd && d < tl.constStart) out = ['stay']
+  else {
+    const act = new Set<Phase>()
+    for (const sp of tl.spans) if (d >= sp.start && d < sp.end) act.add(sp.phase)
+    if (act.size === 0 && tl.spans.length) {
+      const ended = tl.spans.filter(sp => sp.end <= d)
+      if (ended.length) {
+        const last = Math.max(...ended.map(sp => sp.end.getTime()))
+        for (const sp of ended) if (sp.end.getTime() === last) act.add(sp.phase)
+      } else {
+        const first = Math.min(...tl.spans.map(sp => sp.start.getTime()))
+        for (const sp of tl.spans) if (sp.start.getTime() === first) act.add(sp.phase)
+      }
+    }
+    out = Array.from(act)
+  }
+  cache.set(key, out)
+  return out
+}
+// 同じ日に複数のフェーズが動いているとき、その役割の係数がいちばん大きいものを使う（同じ値なら、進んだ段階を先に）
+export function winnerFor(phases: Phase[], coef: Record<Phase, number>): Phase | null {
+  let best: Phase | null = null
+  for (const ph of phases) {
+    if (!best || coef[ph] > coef[best] + 1e-12 || (Math.abs(coef[ph] - coef[best]) <= 1e-12 && DISPLAY_ORDER.indexOf(ph) < DISPLAY_ORDER.indexOf(best))) best = ph
+  }
+  return best
+}
+// 画面（ガント・全体会議との照合）に出す、その日のフェーズ。複数あるときは、進んだ段階を先に
 export function phaseAt(tl: Timeline, d: Date): Phase | null {
+  const list = phasesOn(tl, d)
+  return list.length ? [...list].sort((x, y) => DISPLAY_ORDER.indexOf(x) - DISPLAY_ORDER.indexOf(y))[0] : null
+}
+
+// 以前の6段階の判定（旧方式との比較用。計算は変えていない）
+export function legacyPhaseAt(tl: Timeline, d: Date): LegacyPhase | null {
   if (!tl.ok || !tl.planStart || !tl.constStart || !tl.constEnd || !tl.openDate) return null
   const oms = monthStart(tl.openDate), ome = nextMonth(tl.openDate)
   if (d >= ome) return 'done'
@@ -153,15 +251,8 @@ export function monthRange(from: Date, count: number): Date[] {
   return Array.from({ length: count }, (_, i) => new Date(from.getFullYear(), from.getMonth() + i, 1))
 }
 
-export function compute(
-  projects: ProjectRow[], assignments: AssignmentRow[], staff: StaffRow[], bars: RoughBar[], settings: ResourceSettings, months: Date[],
-): Computed {
-  const coefs = resolveCoefs(settings)
-  const active = projects.filter(p => p.status === '進行中')
-  const timelines = new Map<string, Timeline>()
-  for (const p of projects) timelines.set(p.id, buildTimeline(p, bars.filter(b => b.project_id === p.id)))
-
-  // 同じ案件・同じ役割の割り当ては、手で入れた割合を先に引いて、残りを均等に割る
+// 同じ案件・同じ役割の割り当ては、手で入れた割合を先に引いて、残りを均等に割る
+function sharesOf(assignments: AssignmentRow[]): Map<string, number> {
   const shareOf = new Map<string, number>()
   const groups = new Map<string, AssignmentRow[]>()
   for (const a of assignments) groups.set(`${a.project_id}|${a.role}`, [...(groups.get(`${a.project_id}|${a.role}`) || []), a])
@@ -172,6 +263,18 @@ export function compute(
     manual.forEach(a => shareOf.set(a.id, Number(a.share)))
     auto.forEach(a => shareOf.set(a.id, rest / auto.length))
   }
+  return shareOf
+}
+
+export function compute(
+  projects: ProjectRow[], assignments: AssignmentRow[], staff: StaffRow[], bars: RoughBar[], settings: ResourceSettings, months: Date[],
+): Computed {
+  const coefs = resolveCoefs(settings)
+  const active = projects.filter(p => p.status === '進行中')
+  const timelines = new Map<string, Timeline>()
+  for (const p of projects) timelines.set(p.id, buildTimeline(p, bars.filter(b => b.project_id === p.id)))
+
+  const shareOf = sharesOf(assignments)
 
   const staffById = new Map(staff.map(s => [s.id, s]))
   const projById = new Map(projects.map(p => [p.id, p]))
@@ -206,7 +309,7 @@ export function compute(
       for (let i = 0; i < dim; i++) {
         const d = new Date(m.getFullYear(), m.getMonth(), 1 + i)
         if ((from && d < from) || (to && d > to)) continue
-        const ph = phaseAt(tl, d)
+        const ph = winnerFor(phasesOn(tl, d), coefs[a.role])
         if (ph) counts[ph] = (counts[ph] || 0) + 1
       }
       const phases = (Object.keys(counts) as Phase[]).map(ph => ({ phase: ph, frac: counts[ph]! / dim }))
@@ -242,6 +345,40 @@ export function compute(
   }
   const counted = active.filter(p => timelines.get(p.id)!.ok)
   return { months, cells, capacity, team, timelines, unscheduled, unassigned, counted }
+}
+
+// 旧方式（以前の6段階×先頭の版）のチーム全体の月別の負荷。新しい方式との比較のためだけに使う
+export function legacyTeamLoad(
+  projects: ProjectRow[], assignments: AssignmentRow[], staff: StaffRow[], bars: RoughBar[], settings: ResourceSettings, months: Date[],
+): number[] {
+  const coefs = resolveLegacyCoefs(settings)
+  const activeIds = new Set(projects.filter(p => p.status === '進行中').map(p => p.id))
+  const tls = new Map<string, Timeline>()
+  for (const p of projects) tls.set(p.id, buildTimeline(p, bars.filter(b => b.project_id === p.id)))
+  const shareOf = sharesOf(assignments)
+  const staffIds = new Set(staff.map(x => x.id))
+  const projById = new Map(projects.map(p => [p.id, p]))
+  const team = months.map(() => 0)
+  for (const a of assignments) {
+    const p = projById.get(a.project_id), tl = tls.get(a.project_id)
+    if (!p || !tl || !tl.ok || !activeIds.has(p.id) || !staffIds.has(a.staff_id)) continue
+    const share = shareOf.get(a.id) ?? 1
+    const factor = p.load_factor != null ? Number(p.load_factor) : 1
+    const from = a.start_on ? parseYmd(a.start_on) : null
+    const to = a.end_on ? parseYmd(a.end_on) : null
+    months.forEach((m, mi) => {
+      const dim = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate()
+      let sum = 0
+      for (let i = 0; i < dim; i++) {
+        const d = new Date(m.getFullYear(), m.getMonth(), 1 + i)
+        if ((from && d < from) || (to && d > to)) continue
+        const ph = legacyPhaseAt(tl, d)
+        if (ph) sum += coefs[a.role][ph]
+      }
+      team[mi] += sum / dim * share * factor
+    })
+  }
+  return team
 }
 
 // ---- 将来の不足予測 ----

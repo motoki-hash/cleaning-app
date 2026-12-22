@@ -46,7 +46,7 @@ export default function ResourcesPage() {
         ) : tab === 'assign' ? (
           <AssignView projects={data.projects} staff={data.staff} assignments={data.assignments} bars={data.bars} onChanged={reload} />
         ) : (
-          <SettingsView staff={data.staff} settings={data.settings} onChanged={reload} />
+          <SettingsView staff={data.staff} settings={data.settings} onChanged={reload} projects={data.projects} assignments={data.assignments} bars={data.bars} barsLegacy={data.barsLegacy} />
         )}
       </div>
     </TopShell>

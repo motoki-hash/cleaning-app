@@ -1,11 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { isCommitEnter } from '../components/ui'
 import {
-  DEFAULT_COEFS, PHASES, PHASE_LABEL, RESOURCE_ROLES, phaseLabelFor, resolveCoefs,
-  type Phase, type ResourceRole, type ResourceSettings, type StaffRow,
+  DEFAULT_COEFS, PHASES, PHASE_LABEL, RESOURCE_ROLES, compute, legacyTeamLoad, monthRange, phaseLabelFor, resolveCoefs,
+  type AssignmentRow, type Phase, type ProjectRow, type ResourceRole, type ResourceSettings, type RoughBar, type StaffRow,
 } from '@/lib/pjb/resource'
 
 // 担当者・係数・閾値・採用リードタイムの編集。変えると、負荷予測にすぐ反映される
@@ -32,8 +32,8 @@ function NumInput({ value, onCommit, width = 'w-16', step = 'any', suffix, allow
 }
 
 export default function SettingsView({
-  staff, settings, onChanged,
-}: { staff: StaffRow[]; settings: ResourceSettings; onChanged: () => void }) {
+  staff, settings, onChanged, projects, assignments, bars, barsLegacy,
+}: { staff: StaffRow[]; settings: ResourceSettings; onChanged: () => void; projects: ProjectRow[]; assignments: AssignmentRow[]; bars: RoughBar[]; barsLegacy: RoughBar[] }) {
   const coefs = resolveCoefs(settings)
   const [newName, setNewName] = useState('')
   const [newFte, setNewFte] = useState('3')
@@ -43,9 +43,27 @@ export default function SettingsView({
     if (error) { alert(`保存できませんでした：${error.message}`); return }
     onChanged()
   }
+  // 新しい表は、phase_coefs[役割].v2 に保存する。以前の6段階の値（plan など）は、そのまま残す
   const setCoef = (role: ResourceRole, phase: Phase, v: number) =>
-    saveSettings({ phase_coefs: { ...settings.phase_coefs, [role]: { ...resolveCoefs(settings)[role], [phase]: v } } })
-  const resetCoefs = () => { if (confirm('係数の表を、初期値に戻します。よろしいですか？')) saveSettings({ phase_coefs: {} }) }
+    saveSettings({ phase_coefs: { ...settings.phase_coefs, [role]: { ...(settings.phase_coefs?.[role] ?? {}), v2: { ...resolveCoefs(settings)[role], [phase]: v } } } })
+  const resetCoefs = () => {
+    if (!confirm('係数の表を、初期値に戻します。よろしいですか？')) return
+    const next = { ...settings.phase_coefs }
+    for (const r of RESOURCE_ROLES) next[r] = { ...(settings.phase_coefs?.[r] ?? {}), v2: {} }
+    saveSettings({ phase_coefs: next })
+  }
+
+  // 旧方式（以前の6段階×先頭の版）と、いまの方式の、チーム全体の月別の負荷の比べ
+  const [showCmp, setShowCmp] = useState(false)
+  const cmp = useMemo(() => {
+    if (!showCmp) return null
+    const t = new Date()
+    const months = monthRange(new Date(t.getFullYear(), t.getMonth(), 1), 12)
+    const act = staff.filter(x => x.active)
+    const now = compute(projects, assignments, act, bars, settings, months)
+    const old = legacyTeamLoad(projects, assignments, act, barsLegacy, settings, months)
+    return months.map((m, i) => ({ m, cap: now.team[i].cap, now: now.team[i].load, old: old[i] }))
+  }, [showCmp, projects, assignments, staff, bars, barsLegacy, settings])
 
   const updateStaff = async (s: StaffRow, patch: Partial<StaffRow>) => {
     const { error } = await supabase.from('pjb_staff').update(patch).eq('id', s.id)
@@ -132,10 +150,10 @@ export default function SettingsView({
 
       <section className={card}>
         <div className="flex items-center gap-2 mb-1">
-          <h2 className="text-[15px] font-semibold text-slate-900">負荷係数（役割×フェーズ）</h2>
+          <h2 className="text-[15px] font-semibold text-slate-900">負荷係数（役割×工程表の分類）</h2>
           <button onClick={resetCoefs} className="ml-auto text-[12px] text-slate-500 hover:text-slate-800">初期値に戻す</button>
         </div>
-        <p className="text-[12.5px] text-slate-500 mb-3">案件がそのフェーズにいる間、担当者1人にかかる負荷（FTE）です。初期値は仮の値なので、実際の業務量に合わせて直してください。ステイ期間は、案件にステイ期間を入れた案件だけに使われます。</p>
+        <p className="text-[12.5px] text-slate-500 mb-3">案件の工程表（確定した版）で、その分類の工程が動いている間、担当者1人にかかる負荷（FTE）です。複数の分類が同じ日に動いているときは、その役割でいちばん大きい係数を使います。どの工程もない日は、直前に終わった工程の分類を引き継ぎます。ステイ期間は、案件にステイ期間を入れた案件だけに使われます。初期値は、以前の6段階の表の値を元にした仮の値です。実際の業務量に合わせて直してください。</p>
         <div className="overflow-x-auto">
           <table className="w-full text-[13.5px]">
             <thead>
@@ -147,7 +165,7 @@ export default function SettingsView({
             <tbody>
               {PHASES.map(p => (
                 <tr key={p} className="border-t border-slate-100">
-                  <td className="py-1.5 pr-3 text-slate-800">{PHASE_LABEL[p]}{p === 'closing' && <span className="text-[11.5px] text-slate-400">（デザインは「工事終了後」）</span>}</td>
+                  <td className="py-1.5 pr-3 text-slate-800">{PHASE_LABEL[p]}</td>
                   {RESOURCE_ROLES.map(r => (
                     <td key={r} className="px-2 text-center" title={phaseLabelFor(r, p)}>
                       <NumInput value={coefs[r][p]} onCommit={v => setCoef(r, p, v ?? DEFAULT_COEFS[r][p])} width="w-16" />
@@ -159,6 +177,28 @@ export default function SettingsView({
           </table>
         </div>
         <p className="text-[12px] text-slate-400 mt-2">オープン月は、オープン日がある月をまとめて判定します。案件別の調整は、案件ページの「案件情報」にある「案件別調整係数」で行います。</p>
+        <div className="mt-3 border-t border-slate-100 pt-3">
+          <button onClick={() => setShowCmp(v => !v)} className="text-[12.5px] text-blue-700 hover:underline">{showCmp ? '▾' : '▸'} 以前の方式（6段階の表）との比べを見る</button>
+          {cmp && (
+            <div className="mt-2 overflow-x-auto">
+              <p className="text-[12px] text-slate-500 mb-1">チーム全体の月別の負荷（FTE）。「以前」は、6段階の表と、先頭の版の工程で計算した値です。</p>
+              <table className="text-[12.5px] tabular-nums">
+                <thead><tr className="text-slate-500"><th className="text-left font-medium pr-4 py-1">月</th><th className="text-right font-medium px-3">適正</th><th className="text-right font-medium px-3">以前</th><th className="text-right font-medium px-3">いま</th><th className="text-right font-medium px-3">差</th></tr></thead>
+                <tbody>
+                  {cmp.map(r => (
+                    <tr key={+r.m} className="border-t border-slate-100">
+                      <td className="pr-4 py-0.5">{r.m.getFullYear()}年{r.m.getMonth() + 1}月</td>
+                      <td className="text-right px-3">{r.cap.toFixed(1)}</td>
+                      <td className="text-right px-3">{r.old.toFixed(1)}</td>
+                      <td className="text-right px-3">{r.now.toFixed(1)}</td>
+                      <td className={`text-right px-3 ${r.now - r.old > 0.05 ? 'text-rose-700' : r.now - r.old < -0.05 ? 'text-emerald-700' : 'text-slate-400'}`}>{r.now - r.old >= 0 ? '+' : ''}{(r.now - r.old).toFixed(1)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </section>
 
       <section className={card}>
