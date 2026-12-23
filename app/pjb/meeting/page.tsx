@@ -814,6 +814,17 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
     onChanged()
   }
 
+  // 最新OPEN見込み：案件の「基準OPEN日」（入居前スケジュールの画面と同じ項目）。空にすると、概算スケジュールのOPEN週に戻る
+  const [openInput, setOpenInput] = useState(project.open_date ?? '')
+  const saveOpenDate = async () => {
+    setBaseBusy(true)
+    const { error: e } = await supabase.from('pjb_projects').update({ open_date: openInput || null }).eq('id', project.id)
+    setBaseBusy(false)
+    if (e) { alert(`保存できませんでした：${e.message}`); return }
+    await logActivity({ projectId: project.id, action: 'update', entityType: 'project', entityLabel: '基準OPEN日', before: project.open_date ?? '', after: openInput })
+    onChanged()
+  }
+
   // 実際のOPEN日（パッチ040）。入れたら、いつ入れたかを操作ログに残す
   const saveActualOpen = async (date: string) => {
     setBaseBusy(true)
@@ -901,9 +912,17 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
               <label className="text-[12px] text-slate-500">当初OPEN日
                 <input type="date" value={baseDate} onChange={e => setBaseDate(e.target.value)} className="mt-1 w-full px-2 py-2 rounded-lg border border-slate-300 bg-white text-[13px] text-slate-800" />
               </label>
-              <div className="text-[12px] text-slate-500">最新OPEN見込み
-                <div className="mt-1 px-2 py-2 rounded-lg bg-slate-50 border border-slate-200 text-[13px] text-slate-800">{open ? `${open.approx ? '約 ' : ''}${fmtYmdJa(open.date)}` : '未設定'}</div>
-              </div>
+              <label className="text-[12px] text-slate-500">最新OPEN見込み
+                <input type="date" value={openInput} onChange={e => setOpenInput(e.target.value)} className="mt-1 w-full px-2 py-2 rounded-lg border border-slate-300 bg-white text-[13px] text-slate-800" />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <button onClick={saveOpenDate} disabled={baseBusy || openInput === (project.open_date ?? '')} className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-[13px] disabled:opacity-40">OPEN見込みを保存</button>
+              <span className="text-[11.5px] text-slate-400">
+                {project.open_date
+                  ? '入居前スケジュールの「基準OPEN日」と同じ項目です。空にして保存すると、概算スケジュールのOPEN週に戻ります。'
+                  : open ? `いまは概算スケジュールのOPEN週から：約 ${fmtYmdJa(open.date)}。日付を入れると、こちらが優先されます。` : '未設定です。日付を入れてください。'}
+              </span>
             </div>
             <input value={baseNote} onChange={e => setBaseNote(e.target.value)} placeholder="メモ（固定した理由・見直した理由など）" className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-[13px]" />
             <div className="flex flex-wrap items-center gap-2 mt-2">
