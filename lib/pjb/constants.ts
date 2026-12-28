@@ -34,6 +34,9 @@ export const UNCLASSIFIED = '未分類'
 export const normalizeBusiness = (b: string | null | undefined): string =>
   !b ? UNCLASSIFIED : b === 'illi Stays' || b === 'illi Hotels' ? 'illi Stays & Hotels' : b
 
+// Setup Officeは、概算スケジュールを作らないので、OPEN日の代わりに、売上月を「納品月」として扱う
+export const usesDeliveryMonth = (b: string | null | undefined): boolean => normalizeBusiness(b) === 'Setup Office'
+
 // 案件の担当者の欄（ラベルと、保存する項目名）
 export const STAFF_FIELDS = [
   { key: 'pm_name', label: '進行管理', kind: 'person' },

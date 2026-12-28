@@ -4,7 +4,8 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import TopShell from '../components/TopShell'
 import { periodLabelOf, displayNameOf } from '@/lib/pjb/periods'
-import { normalizeBusiness, BUSINESSES, UNCLASSIFIED } from '@/lib/pjb/constants'
+import { normalizeBusiness, usesDeliveryMonth, BUSINESSES, UNCLASSIFIED } from '@/lib/pjb/constants'
+import { monthInputToDate, dateToMonthInput } from '@/lib/pjb/fiscal'
 import { hasBudgetKpi } from '@/lib/pjb/calc'
 import { useProjectCards } from '@/lib/pjb/useProjectCards'
 import { toYmd, parseYmd, diffDays } from '@/lib/pjb/schedule'
@@ -24,7 +25,7 @@ import { useScheduleOverview } from '@/lib/pjb/useScheduleOverview'
 import { useAllOrders } from '@/lib/pjb/useAllOrders'
 import { alertsForAll } from '@/lib/pjb/controlAlerts'
 import { primaryAlerts, unknownAlerts } from '@/lib/pjb/alerts'
-import { BIZ_COLOR, nameOf, md, SEV_CLS, kindCls, todayYmd, type Row, type Budget } from './shared'
+import { BIZ_COLOR, nameOf, md, SEV_CLS, kindCls, todayYmd, deliveryText, monthsUntil, monthsLabel, type Row, type Budget } from './shared'
 
 const STATUS_CHIPS = ['進行中', '未着手', '保留', '完了'] as const
 const HEALTH_CLS: Record<string, string> = {
@@ -42,7 +43,7 @@ const FRESH_CLS: Record<Freshness | 'na', string> = {
 type View = 'progress' | 'risk' | 'schedule' | 'meeting'
 const VIEWS: Array<[View, string]> = [['progress', '全体進捗'], ['risk', 'リスク管理'], ['schedule', '工程管理'], ['meeting', '会議モード']]
 
-const SORTS = [['open', 'OPENが近い順'], ['risk', 'リスクが高い順'], ['delay', 'OPENの遅れが大きい順'], ['stale', '更新が古い順']] as const
+const SORTS = [['open', 'OPEN・納品が近い順'], ['risk', 'リスクが高い順'], ['delay', 'OPENの遅れが大きい順'], ['stale', '更新が古い順']] as const
 type SortKey = typeof SORTS[number][0]
 type Quick = '' | 'delay' | 'delayrisk' | 'major' | 'overdue' | 'decision' | 'budget'
 // 左端の色：赤＝遅れ・期限超過・重大リスク／橙＝注意・リスクあり／紫＝ペンディングのみ
@@ -63,7 +64,7 @@ export default function MeetingPage() {
   const [pm, setPm] = useState('all')
   const [onlyStale, setOnlyStale] = useState(false)
   const [quick, setQuick] = useState<Quick>('')
-  const [showEmpty, setShowEmpty] = useState(false)   // 記載のない案件（更新・リスク・フェーズ・OPEN予定が、どれもない）
+  const [showEmpty, setShowEmpty] = useState(false)   // 記載のない案件（更新・リスク・フェーズ・OPEN予定（納品月）が、どれもない）
   const [expandRisks, setExpandRisks] = useState(false)   // 画面共有のとき、リスクを全件、行の下に開く
   const [sortBy, setSortBy] = useState<SortKey>('open')
   const [layout, setLayout] = useState<'card' | 'table'>('card')   // 一覧の見せ方：カード（初期）／表
@@ -132,8 +133,10 @@ export default function MeetingPage() {
     return projects.map(p => {
       const last = lastBy.get(p.id) ?? null
       const list = risksBy.get(p.id) ?? []
-      const open = openDateOf(p, autoBy.get(p.id)?.openWeek)
-      const baseline = p.baseline_open_date ? parseYmd(p.baseline_open_date) : null
+      const byMonth = usesDeliveryMonth(p.business)
+      const delivery = byMonth ? p.sales_month || null : null
+      const open = byMonth ? null : openDateOf(p, autoBy.get(p.id)?.openWeek)
+      const baseline = !byMonth && p.baseline_open_date ? parseYmd(p.baseline_open_date) : null
       const diff = open && baseline ? diffDays(baseline, open.date) : null
       const c = cardBy.get(p.id)
       const gap = c && hasBudgetKpi(p.business) && c.totalBudget > 0 ? c.executionBudget - c.totalBudget : null
@@ -149,7 +152,8 @@ export default function MeetingPage() {
       const top = list[0] ?? null
       return {
         p, last, fresh, open, level: levelOf(p), rc: list.filter(r => !isPendingKind(r.kind)).length, pc: list.filter(r => isPendingKind(r.kind)).length,
-        empty: !last && list.length === 0 && !autoBy.get(p.id) && !open && !baseline,
+        empty: !last && list.length === 0 && !autoBy.get(p.id) && !open && !baseline && !delivery,
+        byMonth, delivery,
         baseline, diff, budget, budgetBad, top, moreRisks: Math.max(list.length - 1, 0),
         nextAction: (top?.next_action?.trim() || last?.next_action?.trim() || ''),
         activityAt,
@@ -194,7 +198,7 @@ export default function MeetingPage() {
     const hiddenEmpty = hideEmpty ? rows.filter(r => r.empty).length : 0
     if (hideEmpty) rows = rows.filter(r => !r.empty)
 
-    const time = (r: Row) => (r.open ? r.open.date.getTime() : Infinity)
+    const time = (r: Row) => (r.open ? r.open.date.getTime() : r.delivery ? parseYmd(r.delivery).getTime() : Infinity)
     const lastAt = (r: Row) => (r.last ? new Date(r.last.created_at).getTime() : 0)
     // 同じ案件の期（group_idが同じ）は、続けて並べる
     const buildUnits = (inBiz: Row[]) => {
@@ -279,7 +283,8 @@ export default function MeetingPage() {
   const riskOrder = (x: { kind: string; severity?: string | null }) => (isPendingKind(x.kind) ? 10 : 0) + (({ S: 0, A: 1, B: 2, C: 3 } as Record<string, number>)[x.severity ?? ''] ?? 4)
   const COLS = 6
   const renderRow = (r: Row, inGroup: boolean) => {
-    const { p, last, fresh, open, level, rc, pc, baseline, diff, budget, riskNexts, updNext, activityAt } = r
+    const { p, last, fresh, open, level, rc, pc, baseline, diff, budget, riskNexts, updNext, activityAt, delivery } = r
+    const months = delivery && p.status !== '完了' ? monthsUntil(delivery, now) : null
     const allRisks = risksBy.get(p.id) ?? []
     const auto = autoBy.get(p.id)
     const pi = phaseIndex(auto?.phase ?? last?.phase)
@@ -313,6 +318,12 @@ export default function MeetingPage() {
             )}
           </td>
           <td className="px-3 py-2.5 tabular-nums whitespace-nowrap">
+            {delivery && (
+              <>
+                <div className="text-slate-900 font-medium">納品 {deliveryText(delivery)}</div>
+                {months !== null && <div className={`text-[12px] ${months === 0 ? 'text-rose-600' : 'text-slate-400'}`}>{monthsLabel(months)}</div>}
+              </>
+            )}
             {open && (
               <>
                 <div className="text-slate-900 font-medium">{open.approx ? '約' : ''}{fmtYmdJa(open.date)}</div>
@@ -410,7 +421,8 @@ export default function MeetingPage() {
 
   // カード表示：1案件を1枚に。項目名をつけて、リスクと次の一手は全文で出す
   const renderCard = (r: Row, inGroup: boolean) => {
-    const { p, last, fresh, open, level, baseline, diff, budget, riskNexts, updNext, activityAt } = r
+    const { p, last, fresh, open, level, baseline, diff, budget, riskNexts, updNext, activityAt, byMonth, delivery } = r
+    const months = delivery && p.status !== '完了' ? monthsUntil(delivery, now) : null
     const nextAction = riskNexts[0]?.text || updNext
     const allRisks = risksBy.get(p.id) ?? []
     const auto = autoBy.get(p.id)
@@ -452,8 +464,13 @@ export default function MeetingPage() {
             ) : <div className="text-slate-300">—</div>}
           </div>
           <div className="px-4 py-3 tabular-nums">
-            <div className={label}>OPEN見込み</div>
-            {open ? (
+            <div className={label}>{byMonth ? '納品月' : 'OPEN見込み'}</div>
+            {delivery ? (
+              <>
+                <div className="font-medium text-slate-900">{deliveryText(delivery)}</div>
+                {months !== null && <div className={`text-[12px] ${months === 0 ? 'text-rose-600' : 'text-slate-500'}`}>{monthsLabel(months)}</div>}
+              </>
+            ) : open ? (
               <>
                 <div className="font-medium text-slate-900">{open.approx ? '約' : ''}{fmtYmdJa(open.date)}</div>
                 <div className={`text-[12px] ${days !== null && days >= 0 && days <= 30 ? 'text-rose-600' : 'text-slate-500'}`}>{days === null ? '' : days < 0 ? `${-days}日経過` : days === 0 ? '本日' : `あと${days}日`}</div>
@@ -643,7 +660,7 @@ export default function MeetingPage() {
                   <div>進行</div>
                   <div className="flex gap-0.5 text-[10px] font-normal text-slate-400 mt-0.5">{PHASE_SHORT.map(s => <span key={s} className="flex-1 text-center">{s}</span>)}</div>
                 </th>
-                <th className="px-3 py-2.5 font-medium w-[150px]">OPEN（見込み）</th>
+                <th className="px-3 py-2.5 font-medium w-[150px]">OPEN（見込み）／納品月</th>
                 <th className="px-3 py-2.5 font-medium w-[170px]">予算</th>
                 <th className="px-3 py-2.5 font-medium w-[380px]">主要リスク</th>
                 <th className="px-3 py-2.5 font-medium">状態・次の一手</th>
@@ -684,7 +701,7 @@ export default function MeetingPage() {
         )}
         {hiddenEmpty > 0 && (
           <div className="mt-2 text-[12.5px] text-slate-500">
-            更新・リスク・フェーズ・OPEN予定が、どれも未記載の案件・期が {hiddenEmpty}件 あるため、隠しています。
+            更新・リスク・フェーズ・OPEN予定（納品月）が、どれも未記載の案件・期が {hiddenEmpty}件 あるため、隠しています。
             <button onClick={() => setShowEmpty(true)} className="ml-2 underline text-slate-600">表示する</button>
           </div>
         )}
@@ -694,7 +711,7 @@ export default function MeetingPage() {
         <p className="text-[12px] text-slate-400 mt-2 leading-relaxed">
           行を押すと、更新の入力・当初OPEN日の編集ができます。主要リスクを押すと、そのリスクの詳細が開きます。左端の色：赤＝状態が「遅れ」・期限超過・重大（S・A）のリスクあり／橙＝「注意」またはリスクあり／紫＝ペンディングのみ。
           差異＝最新OPEN見込み − 当初OPEN日（＋は遅れ）。予算＝実行費用 − PJ総予算（＋は上振れ。±1%以内は差なし。予実管理の対象事業のみ）と、BNS利益率（目標{TARGET_MARGIN * 100}%）。
-          フェーズは、確定した概算スケジュールの、今日の週の工程から自動で決まります。OPEN見込みは、入居前スケジュールの基準OPEN日、なければ概算スケジュールのOPEN週の初日（約）です。「今週の更新済」は、今週（{md(cycleStart(now).toISOString())} 18時から）に、案件の更新を保存したか、その案件のリスク・ペンディングを更新（ネクストの入力など）したこと。
+          フェーズは、確定した概算スケジュールの、今日の週の工程から自動で決まります。OPEN見込みは、入居前スケジュールの基準OPEN日、なければ概算スケジュールのOPEN週の初日（約）です。Setup Officeは、OPEN日を使わず、売上月を「納品月」として表示します。「今週の更新済」は、今週（{md(cycleStart(now).toISOString())} 18時から）に、案件の更新を保存したか、その案件のリスク・ペンディングを更新（ネクストの入力など）したこと。
         </p>
         </>)}
       </div>
@@ -825,6 +842,20 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
     onChanged()
   }
 
+  // Setup Office：納品月＝案件の「売上計上月」。案件の概要で直すのと同じ項目
+  const byMonth = usesDeliveryMonth(project.business)
+  const [monthInput, setMonthInput] = useState(dateToMonthInput(project.sales_month))
+  const saveMonth = async () => {
+    if (project.recognition_status === '確定' && !window.confirm('この案件は、売上の計上を確定済みです。月を変えると、経理会社に共有した内容とずれます。変えますか？')) return
+    const next = monthInputToDate(monthInput)
+    setBaseBusy(true)
+    const { error: e } = await supabase.from('pjb_projects').update({ sales_month: next }).eq('id', project.id)
+    setBaseBusy(false)
+    if (e) { alert(`保存できませんでした：${e.message}`); return }
+    await logActivity({ projectId: project.id, action: 'update', entityType: 'project', entityLabel: '売上計上月', before: project.sales_month ?? '', after: next ?? '' })
+    onChanged()
+  }
+
   // 実際のOPEN日（パッチ040）。入れたら、いつ入れたかを操作ログに残す
   const saveActualOpen = async (date: string) => {
     setBaseBusy(true)
@@ -880,7 +911,7 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
       <div className="sticky top-0 z-10 bg-white border-b border-slate-100 px-4 py-3 flex items-start gap-2">
         <div className="flex-1">
           <div className="text-[16px] font-semibold text-slate-900 leading-tight">{nameOf(project)}</div>
-          <div className="text-[12px] text-slate-500 mt-0.5">担当 {project.pm_name || '未設定'}　／　OPEN予定 {open ? `${open.approx ? '約 ' : ''}${fmtYmdJa(open.date)}` : '未設定'}</div>
+          <div className="text-[12px] text-slate-500 mt-0.5">担当 {project.pm_name || '未設定'}　／　{byMonth ? `納品月 ${deliveryText(project.sales_month) || '未設定'}` : `OPEN予定 ${open ? `${open.approx ? '約 ' : ''}${fmtYmdJa(open.date)}` : '未設定'}`}</div>
           <div className="flex gap-3 mt-1 text-[12.5px]">
             {SIDE_TABS.map(t => (
               <button key={t.key} type="button" onClick={() => setSide(t.key)} className="text-blue-600 hover:underline" title={`押すと、${t.label}を横に開きます`}>{t.label} ›</button>
@@ -905,7 +936,18 @@ function Panel({ project, updates, risks, ready, phase2, latestOpen, autoPhase, 
           ) : <div className="text-[12px] text-amber-700">SQLパッチ036を実行すると、ここで切り替えられます。</div>}
         </section>
 
-        {phase2 && (
+        {byMonth && (
+          <section>
+            <div className="text-[13px] font-medium text-slate-800 mb-1.5">納品月（売上月）</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input type="month" aria-label="納品月" value={monthInput} onChange={e => setMonthInput(e.target.value)} className="w-48 px-2 py-2 rounded-lg border border-slate-300 bg-white text-[13px] text-slate-800" />
+              <button onClick={saveMonth} disabled={baseBusy || monthInput === dateToMonthInput(project.sales_month)} className="px-3.5 py-1.5 rounded-lg bg-blue-600 text-white text-[13px] disabled:opacity-40">納品月を保存</button>
+            </div>
+            <div className="text-[11.5px] text-slate-400 mt-1">案件の「売上計上月」と同じ項目です。変えると、年度の売上分析にも反映されます。</div>
+          </section>
+        )}
+
+        {phase2 && !byMonth && (
           <section>
             <div className="text-[13px] font-medium text-slate-800 mb-1.5">OPEN日</div>
             <div className="grid grid-cols-2 gap-2 mb-2">

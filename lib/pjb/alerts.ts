@@ -18,6 +18,7 @@ export type AlertCtx = {
   status: string
   phaseIdx: number                         // -1＝判定不可
   openDate: Date | null; baselineOpen: Date | null; actualOpen: Date | null
+  delivery?: { month: string | null } | null   // Setup Office：概算スケジュールを作らず、納品月（売上月）で見る
   schedCount: number; hasFinal: boolean
   gantt: GanttRow | null
   budgetGapRate: number | null             // (実行費用−総予算)/総予算。総予算なし・対象外の事業は null
@@ -58,22 +59,30 @@ export function alertsOf(c: AlertCtx): AlertResult[] {
   const out: AlertResult[] = []
   const add = (key: AlertKey, state: AlertState, detail: string, level: AlertLevel = 'mid') => out.push({ key, label: META[key].label, state, level, detail, root: META[key].root })
 
-  // OPEN
-  if (c.actualOpen) add('openUnset', 'ok', '')
-  else if (!c.openDate) add('openUnset', 'alert', c.schedCount === 0 ? '概算スケジュールがなく、OPEN日も未設定' : 'スケジュールのOPEN週（またはOPEN日）が未設定')
-  else add('openUnset', 'ok', '')
-  if (c.schedCount > 1 && !c.hasFinal) add('noFinal', 'alert', `版が${c.schedCount}つあり、確定の印がない`)
-  else add('noFinal', 'ok', '')
-  if (c.schedCount === 0) c.phaseIdx === 0 ? add('noSchedule', 'ok', '') : add('noSchedule', 'alert', '概算スケジュールがない')
-  else add('noSchedule', 'ok', '')
-  if (c.actualOpen) add('openDelay', 'ok', '')
-  else if (!c.openDate || !c.baselineOpen) add('openDelay', 'unknown', !c.baselineOpen ? '当初OPEN日が未固定' : 'OPEN見込みがない')
-  else { const d = diffDays(c.baselineOpen, c.openDate); d > 0 ? add('openDelay', 'alert', `当初より${d}日遅れ`, d >= 7 ? 'high' : 'mid') : add('openDelay', 'ok', '') }
+  // OPEN（Setup Officeは、OPEN日・概算スケジュールを使わないので、納品月の入力だけを見る）
+  if (c.delivery) {
+    add('openUnset', c.delivery.month ? 'ok' : 'alert', c.delivery.month ? '' : '納品月（売上月）が未設定')
+    if (!c.delivery.month) out[out.length - 1].label = '納品月未設定'
+    add('noFinal', 'ok', '')
+    add('noSchedule', 'ok', '')
+    add('openDelay', 'ok', '')
+  } else {
+    if (c.actualOpen) add('openUnset', 'ok', '')
+    else if (!c.openDate) add('openUnset', 'alert', c.schedCount === 0 ? '概算スケジュールがなく、OPEN日も未設定' : 'スケジュールのOPEN週（またはOPEN日）が未設定')
+    else add('openUnset', 'ok', '')
+    if (c.schedCount > 1 && !c.hasFinal) add('noFinal', 'alert', `版が${c.schedCount}つあり、確定の印がない`)
+    else add('noFinal', 'ok', '')
+    if (c.schedCount === 0) c.phaseIdx === 0 ? add('noSchedule', 'ok', '') : add('noSchedule', 'alert', '概算スケジュールがない')
+    else add('noSchedule', 'ok', '')
+    if (c.actualOpen) add('openDelay', 'ok', '')
+    else if (!c.openDate || !c.baselineOpen) add('openDelay', 'unknown', !c.baselineOpen ? '当初OPEN日が未固定' : 'OPEN見込みがない')
+    else { const d = diffDays(c.baselineOpen, c.openDate); d > 0 ? add('openDelay', 'alert', `当初より${d}日遅れ`, d >= 7 ? 'high' : 'mid') : add('openDelay', 'ok', '') }
+  }
   {
     const g = c.gantt
     const msOver = (g?.milestones ?? []).filter(m => m.planned_date && !m.actual_date && new Date(m.planned_date) < t)
     const hasActual = !!g?.actual || (g?.milestones ?? []).some(m => m.actual_date)
-    if (!g || !g.latest) add('taskOverdue', 'unknown', '確定版のスケジュールがない')
+    if (!g || !g.latest) c.delivery ? add('taskOverdue', 'ok', '') : add('taskOverdue', 'unknown', '確定版のスケジュールがない')
     else if (!hasActual) add('taskOverdue', 'unknown', '実績が未入力のため判定できない')
     else { const n = g.overdueNoActual + msOver.length; n > 0 ? add('taskOverdue', 'alert', `予定を過ぎて、完了の実績がない：${n}件`) : add('taskOverdue', 'ok', '') }
   }

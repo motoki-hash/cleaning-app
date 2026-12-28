@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import type { Project } from '@/lib/pjb/types'
 import { parseYmd } from '@/lib/pjb/schedule'
+import { usesDeliveryMonth } from '@/lib/pjb/constants'
 import { useProjectControl } from '@/lib/pjb/useProjectControl'
 import { alertsOf, primaryAlerts, unknownAlerts } from '@/lib/pjb/alerts'
 import { isClosedStatus, isPendingKind, riskIsMajor, riskIsOverdue, riskNeedsDecision, severityRank, fmtYmdJa, ageLabel, daysUntil } from '@/lib/pjb/meeting'
@@ -29,6 +30,7 @@ export default function ControlSummary({ project, budgetGapRate, margin }: { pro
   const res = alertsOf({
     today: new Date(now.getFullYear(), now.getMonth(), now.getDate()), status: project.status, phaseIdx: c.auto ? ['企画・設計', '見積・契約', '工事', '検査・OPEN準備', 'OPEN済・是正'].indexOf(c.auto.phase) : -1,
     openDate: c.open?.date ?? null, baselineOpen: c.baseline, actualOpen: project.actual_open_date ? parseYmd(project.actual_open_date) : null,
+    delivery: usesDeliveryMonth(project.business) ? { month: project.sales_month ?? null } : null,
     schedCount: c.schedCount, hasFinal: c.hasFinal, gantt: c.gantt, budgetGapRate, margin, orders: c.orders, openRisks: open, decisions: c.decisions,
     lastActivityAt: lastAt, pmNames: c.pmNames, pmNameField: project.pm_name ?? null,
   })

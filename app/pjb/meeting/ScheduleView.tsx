@@ -5,7 +5,7 @@ import { addDays, diffDays, parseYmd } from '@/lib/pjb/schedule'
 import { fmtYmdJa } from '@/lib/pjb/meeting'
 import type { ScheduleOverview } from '@/lib/pjb/useScheduleOverview'
 import { ganttRowOf, isScheduleDelayed, type GanttRow, type Span } from '@/lib/pjb/ganttSummary'
-import { nameOf, type Row } from './shared'
+import { nameOf, deliveryText, type Row } from './shared'
 
 // 工程管理：既存のスケジュールを案件ごとに1行へ集計して並べる。ここでは工程を作らない・直さない（行から、その案件のスケジュールへ）。
 // 当初＝基準計画（保存したもの）／最新＝確定版／実績＝実績日。判断できないものは、日付を作らず「判定不可」と出す。
@@ -27,6 +27,7 @@ export default function ScheduleView({ rows, ov }: { rows: Row[]; ov: ScheduleOv
     return { r, g, openDiff: r.diff }
   }), [rows, ov.scheds, ov.tasks, ov.bars, ov.baselines, ov.actuals, ov.milestones])
 
+  const openTime = (r: Row) => r.open?.date.getTime() ?? (r.delivery ? parseYmd(r.delivery).getTime() : Infinity)
   const delayOf = (i: Item) => Math.max(i.openDiff ?? -9999, i.g.endDiff ?? -9999)
   const shown = useMemo(() => {
     let list = items
@@ -34,7 +35,7 @@ export default function ScheduleView({ rows, ov }: { rows: Row[]; ov: ScheduleOv
     if (hideGaps) list = list.filter(i => !i.g.latest)
     return [...list].sort((a, b) => sortBy === 'delay'
       ? delayOf(b) - delayOf(a) || nameOf(a.r.p).localeCompare(nameOf(b.r.p), 'ja')
-      : (a.r.open?.date.getTime() ?? Infinity) - (b.r.open?.date.getTime() ?? Infinity))
+      : openTime(a.r) - openTime(b.r))
   }, [items, onlyDelay, hideGaps, sortBy])
 
   // 横軸：表示する案件の、最初〜最後の日付（月の初めと終わりに丸める）
@@ -85,7 +86,7 @@ export default function ScheduleView({ rows, ov }: { rows: Row[]; ov: ScheduleOv
         <button onClick={() => setOnlyDelay(v => !v)} className={chip(onlyDelay)}>遅れのある案件だけ<span className={`ml-1.5 tabular-nums ${onlyDelay ? 'text-white' : 'text-rose-600'}`}>{stats.delay}</span></button>
         <button onClick={() => setHideGaps(v => !v)} className={chip(hideGaps)}>データ不足の案件を隠す<span className="ml-1.5 tabular-nums text-slate-400">{stats.noSched}</span></button>
         <select value={sortBy} onChange={e => setSortBy(e.target.value as 'delay' | 'open')} className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-[13px]">
-          <option value="delay">遅れが大きい順</option><option value="open">OPENが近い順</option>
+          <option value="delay">遅れが大きい順</option><option value="open">OPEN・納品が近い順</option>
         </select>
         <div className="flex gap-1 ml-auto">{SCALES.map(([v, l]) => <button key={v} onClick={() => setScale(v)} className={chip(scale === v)}>{l}</button>)}</div>
       </div>
@@ -133,7 +134,7 @@ export default function ScheduleView({ rows, ov }: { rows: Row[]; ov: ScheduleOv
                         <a href={`/pjb/${r.p.id}/schedule`} className="font-medium text-[13px] text-slate-900 truncate hover:text-blue-600 hover:underline" title={`${nameOf(r.p)}（スケジュールを開く）`}>{nameOf(r.p)}</a>
                       </div>
                       <div className="pl-5 text-[12px] flex flex-wrap gap-x-3">
-                        {openDiff !== null ? <span className={openDiff > 0 ? 'text-rose-600 font-medium' : 'text-slate-400'}>OPEN {openDiff > 0 ? `+${openDiff}日` : openDiff < 0 ? `−${-openDiff}日` : '±0'}</span> : <span className="text-slate-400">OPEN差異 判定不可</span>}
+                        {r.byMonth ? <span className="text-slate-500">納品月 {deliveryText(r.delivery) || '未設定'}</span> : openDiff !== null ? <span className={openDiff > 0 ? 'text-rose-600 font-medium' : 'text-slate-400'}>OPEN {openDiff > 0 ? `+${openDiff}日` : openDiff < 0 ? `−${-openDiff}日` : '±0'}</span> : <span className="text-slate-400">OPEN差異 判定不可</span>}
                         {g.endDiff !== null && <span className={g.endDiff > 0 ? 'text-rose-600 font-medium' : 'text-slate-400'}>工程終了 {g.endDiff > 0 ? `+${g.endDiff}日` : g.endDiff < 0 ? `−${-g.endDiff}日` : '±0'}</span>}
                         {r.affectsOpen && <span className="text-amber-700">OPEN影響のリスク</span>}
                       </div>

@@ -92,7 +92,7 @@ export default function MeetingView({ projects, scopedIds, rows, risks, riskCols
       if (r.budget.margin !== null && r.budget.margin < TARGET_MARGIN) f.push({ t: `利益率 ${(r.budget.margin * 100).toFixed(1)}%`, tone: 'bad' })
       if (r.last?.health === '遅れ') f.push({ t: '状態：遅れ', tone: 'bad' })
       else if (r.last?.health === '注意') f.push({ t: '状態：注意', tone: 'warn' })
-      if (!r.open) f.push({ t: 'OPEN見込みなし', tone: 'plain' })
+      if (r.byMonth ? !r.delivery : !r.open) f.push({ t: r.byMonth ? '納品月 未設定' : 'OPEN見込みなし', tone: 'plain' })
       if (r.fresh === 'none') f.push({ t: '更新なし', tone: 'plain' })
       else if (r.fresh === 'due' || r.fresh === 'stale') f.push({ t: '今週未更新', tone: 'plain' })
       return f
@@ -121,7 +121,7 @@ export default function MeetingView({ projects, scopedIds, rows, risks, riskCols
     const decision = take(open.filter(riskNeedsDecision)).map(riskItem)
     const fresh = take(open.filter(isNew)).map(riskItem)
     // データ未入力・未更新：OPEN見込みがない、または今週の更新がない案件（上の区分に出た案件は除く）
-    const dataItems = takeP(activeRows.filter(r => !r.open || r.fresh === 'none' || r.fresh === 'due' || r.fresh === 'stale'))
+    const dataItems = takeP(activeRows.filter(r => (r.byMonth ? !r.delivery : !r.open) || r.fresh === 'none' || r.fresh === 'due' || r.fresh === 'stale'))
     const resolved = scopedRisks.filter(r => isClosedStatus(r.status) && !!r.resolved_at && new Date(r.resolved_at) > since).sort((a, b) => (b.resolved_at ?? '').localeCompare(a.resolved_at ?? ''))
       .map((r): Item => ({ key: `r:${r.id}`, kind: 'risk', project: projectById.get(r.project_id) ?? null, risk: r, decision: null, text: r.title, flags: [{ t: `解決 ${md(r.resolved_at!)}`, tone: 'good' }] }))
 
@@ -136,7 +136,7 @@ export default function MeetingView({ projects, scopedIds, rows, risks, riskCols
       { id: 'stale', title: `${STALE_DAYS}日以上、進展のないもの`, note: '履歴の追記・内容の変更が、長い間ないリスク', tone: 'warn' as Tone, items: stale },
       { id: 'decision', title: '判断が必要な事項', note: 'GM・経営陣などの判断を待っているもの', tone: 'violet' as Tone, items: decision },
       { id: 'new', title: '新規', note: '前回の会議のあとに登録されたもの', tone: 'plain' as Tone, items: fresh },
-      { id: 'data', title: 'データ未入力・未更新', note: 'OPEN見込みがない、または今週の更新がない案件（上の区分に出た案件は除く）', tone: 'plain' as Tone, items: dataItems },
+      { id: 'data', title: 'データ未入力・未更新', note: 'OPEN見込み（Setup Officeは納品月）がない、または今週の更新がない案件（上の区分に出た案件は除く）', tone: 'plain' as Tone, items: dataItems },
       { id: 'resolved', title: '解決済み', note: '前回の会議のあとに解決・クローズしたもの', tone: 'good' as Tone, items: resolved },
     ].filter(s => s.items.length > 0)
   // eslint-disable-next-line react-hooks/exhaustive-deps
